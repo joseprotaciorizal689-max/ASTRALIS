@@ -122,6 +122,7 @@ fun AstralisScreen(
             renderer = viewModel.renderer,
             getControls = { state.settings.controls },
             getCurrentMinRadiusKm = { state.selectedObject?.radiusKm ?: 100.0 },
+            resolutionScale = state.settings.graphics.resolutionScale,
             onTapSelect = { nx, ny -> viewModel.onViewportTap(nx, ny) },
             onDoubleTapFocus = { nx, ny -> viewModel.onViewportDoubleTap(nx, ny) },
             modifier = Modifier.fillMaxSize()

@@ -196,6 +196,42 @@ private fun GraphicsTab(
         range = 1000f..6000f,
         onChange = { onUpdateGraphics(gfx.copy(preset = QualityPreset.CUSTOM, starCountLimit = it.toInt())) }
     )
+    SettingSliderRow(
+        label = "Starfield Brightness (${String.format("%.0f%%", gfx.starBrightness * 100f)})",
+        value = gfx.starBrightness,
+        range = 0.5f..1.6f,
+        onChange = { onUpdateGraphics(gfx.copy(preset = QualityPreset.CUSTOM, starBrightness = it)) }
+    )
+    SettingSliderRow(
+        label = "Render Resolution Scale (${String.format("%.0f%%", gfx.resolutionScale * 100f)})",
+        value = gfx.resolutionScale,
+        range = 0.60f..1.0f,
+        onChange = { onUpdateGraphics(gfx.copy(preset = QualityPreset.CUSTOM, resolutionScale = it)) }
+    )
+    Row(
+        modifier = Modifier.fillMaxWidth(),
+        horizontalArrangement = Arrangement.SpaceBetween,
+        verticalAlignment = Alignment.CenterVertically
+    ) {
+        Text("Surface & Cloud Detail", style = MaterialTheme.typography.bodyMedium, color = TextPrimary)
+        Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+            listOf(1 to "Fast", 2 to "Std", 3 to "High").forEach { (level, label) ->
+                val sel = gfx.surfaceDetailQuality == level
+                FilterChip(
+                    selected = sel,
+                    onClick = { onUpdateGraphics(gfx.copy(preset = QualityPreset.CUSTOM, surfaceDetailQuality = level)) },
+                    label = { Text(label, style = MaterialTheme.typography.labelSmall) },
+                    colors = FilterChipDefaults.filterChipColors(
+                        selectedContainerColor = CyanTelemetry.copy(alpha = 0.22f),
+                        selectedLabelColor = CyanTelemetry,
+                        containerColor = CosmicObsidian,
+                        labelColor = TextSecondary
+                    ),
+                    border = BorderStroke(1.dp, if (sel) CyanTelemetry else CosmicBorder)
+                )
+            }
+        }
+    }
     SettingSwitchRow(
         label = "Atmospheric Scattering (Rayleigh & Mie)",
         checked = gfx.atmosphereQuality > 0,
@@ -204,7 +240,7 @@ private fun GraphicsTab(
         }
     )
     SettingSwitchRow(
-        label = "Dynamic Planetary Cloud Layers",
+        label = "Floating Planetary Cloud Layer",
         checked = gfx.cloudLayerEnabled,
         onCheckedChange = { onUpdateGraphics(gfx.copy(preset = QualityPreset.CUSTOM, cloudLayerEnabled = it)) }
     )

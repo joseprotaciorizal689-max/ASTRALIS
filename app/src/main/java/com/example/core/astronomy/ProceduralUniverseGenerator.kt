@@ -264,28 +264,58 @@ object ProceduralUniverseGenerator {
 
     /**
      * Generates deterministic background starfield points (RA/Dec + Kelvin temp + magnitude) for GPU VBO.
+     * Uses an astronomical power-law magnitude curve and realistic Galactic plane / bulge concentration.
      */
-    fun generateProceduralSkyStars(count: Int = 4500, seed: Long = 9001L): List<ProceduralSkyStar> {
+    fun generateProceduralSkyStars(count: Int = 6000, seed: Long = 9001L): List<ProceduralSkyStar> {
         val list = ArrayList<ProceduralSkyStar>(count)
         for (i in 0 until count) {
             val s = splitMix64(seed + i * 104729L)
             val u = rand01(s + 1)
             val v = rand01(s + 2)
-            // Bias slightly toward Galactic Plane (approximate band) for realistic Milky Way sky!
-            val inBand = rand01(s + 3) < 0.42
-            val ra = u * 360.0
-            val dec = if (inBand) {
-                // Milky Way plane roughly tilted ~62 deg to celestial equator
-                val galLon = u * 2.0 * Math.PI
-                val galLat = (v - 0.5) * 0.28
+            val bandRoll = rand01(s + 3)
+
+            // 46% concentrated along Milky Way plane with Gaussian-like latitude falloff & Galactic Center bulge
+            val inBand = bandRoll < 0.46
+            val ra: Double
+            val dec: Double
+            if (inBand) {
+                val bulgeBias = rand01(s + 7)
+                // Galactic longitude biased subtly toward Galactic Center (~266 deg RA, -29 deg Dec)
+                val galLon = if (bulgeBias < 0.30) {
+                    (rand01(s + 8) - 0.5) * 1.15 + 4.65
+                } else {
+                    u * 2.0 * Math.PI
+                }
+                // Triangular/Gaussian-like concentration around galactic equator with subtle rift modulation
+                val g1 = rand01(s + 9) - 0.5
+                val g2 = rand01(s + 10) - 0.5
+                val galLat = (g1 + g2) * 0.24
                 val sinDec = cos(Math.toRadians(62.87)) * sin(galLat) + sin(Math.toRadians(62.87)) * cos(galLat) * sin(galLon)
-                Math.toDegrees(kotlin.math.asin(sinDec.coerceIn(-1.0, 1.0)))
+                val x = cos(galLat) * cos(galLon)
+                val y = -sin(galLat) * sin(Math.toRadians(62.87)) + cos(galLat) * sin(galLon) * cos(Math.toRadians(62.87))
+                val raRad = kotlin.math.atan2(y, x).let { if (it < 0.0) it + 2.0 * Math.PI else it }
+                ra = Math.toDegrees(raRad)
+                dec = Math.toDegrees(kotlin.math.asin(sinDec.coerceIn(-1.0, 1.0)))
             } else {
-                Math.toDegrees(kotlin.math.asin((2.0 * v - 1.0).coerceIn(-1.0, 1.0)))
+                ra = u * 360.0
+                dec = Math.toDegrees(kotlin.math.asin((2.0 * v - 1.0).coerceIn(-1.0, 1.0)))
             }
-            val distPc = 15.0 + rand01(s + 4) * 4500.0
-            val (_, tempK, _) = spectralProfile(rand01(s + 5))
-            val mag = 1.8f + (rand01(s + 6).toFloat() * 5.2f)
+
+            val distPc = 12.0 + rand01(s + 4).pow(1.4) * 5500.0
+            val specRoll = rand01(s + 5)
+            // Realistic stellar color temperatures (subtle blue-white, pure white, warm yellow, pale orange, faint red)
+            val tempK = when {
+                specRoll < 0.05 -> 16500.0 + rand01(s + 11) * 5000.0 // B-type blue-white
+                specRoll < 0.16 -> 9200.0 + rand01(s + 11) * 1800.0  // A-type white-blue
+                specRoll < 0.34 -> 6600.0 + rand01(s + 11) * 900.0   // F-type warm white
+                specRoll < 0.58 -> 5500.0 + rand01(s + 11) * 700.0   // G-type solar yellow-white
+                specRoll < 0.84 -> 4200.0 + rand01(s + 11) * 800.0   // K-type warm orange
+                else -> 3100.0 + rand01(s + 11) * 600.0              // M-type pale reddish
+            }
+
+            // Realistic astronomical luminosity function: many faint stars (mag 4.5..7.4), rare bright stars (mag 0.4..2.5)
+            val mU = rand01(s + 6)
+            val mag = (0.45 + mU.pow(0.42) * 6.95).toFloat()
             list.add(ProceduralSkyStar(ra, dec, distPc, tempK, mag))
         }
         return list

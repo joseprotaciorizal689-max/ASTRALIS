@@ -222,4 +222,34 @@ class AstralisCoreUnitTest {
             camera.orientation.forward().dot(rotatedForward) > 0.995
         )
     }
+
+    @Test
+    fun skyStarfield_hasSpectralAndMagnitudeDiversity() {
+        val stars = ProceduralUniverseGenerator.generateProceduralSkyStars(count = 6000)
+        assertEquals(6000, stars.size)
+        val bright = stars.count { it.magnitude < 2.0f }
+        val faint = stars.count { it.magnitude > 4.5f }
+        val hotBlue = stars.count { it.tempK > 9000.0 }
+        val coolRed = stars.count { it.tempK < 4000.0 }
+        assertTrue("Faint stars ($faint) should greatly outnumber bright stars ($bright)", faint > bright * 5)
+        assertTrue("Starfield should include both hot blue-white and cool reddish stars", hotBlue > 100 && coolRed > 100)
+        assertTrue(stars.all { it.raDeg in 0.0..360.0 && it.decDeg in -90.0..90.0 && it.distPc > 0.0 })
+    }
+
+    @Test
+    fun graphicsPresets_scaleAllFidelityTiersCorrectly() {
+        val low = com.example.data.GraphicsSettings.forPreset(
+            com.example.data.QualityPreset.LOW,
+            com.example.data.QualityPreset.MEDIUM
+        )
+        val ultra = com.example.data.GraphicsSettings.forPreset(
+            com.example.data.QualityPreset.ULTRA,
+            com.example.data.QualityPreset.MEDIUM
+        )
+        assertTrue(low.resolutionScale < ultra.resolutionScale)
+        assertTrue(low.surfaceDetailQuality < ultra.surfaceDetailQuality)
+        assertTrue(low.starCountLimit < ultra.starCountLimit)
+        assertFalse(low.cloudLayerEnabled)
+        assertTrue(ultra.cloudLayerEnabled)
+    }
 }

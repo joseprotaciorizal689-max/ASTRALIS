@@ -51,6 +51,8 @@ class SettingsDataStore(
         val PRESET = stringPreferencesKey("gfx_preset")
         val RES_SCALE = floatPreferencesKey("gfx_res_scale")
         val STAR_LIMIT = intPreferencesKey("gfx_star_limit")
+        val STAR_BRIGHTNESS = floatPreferencesKey("gfx_star_brightness")
+        val SURFACE_DETAIL = intPreferencesKey("gfx_surface_detail")
         val ATMO_QUALITY = intPreferencesKey("gfx_atmo_quality")
         val CLOUDS = booleanPreferencesKey("gfx_clouds")
         val BLOOM = booleanPreferencesKey("gfx_bloom")
@@ -88,6 +90,8 @@ class SettingsDataStore(
                 preset = QualityPreset.CUSTOM,
                 resolutionScale = prefs[Keys.RES_SCALE] ?: defaults.resolutionScale,
                 starCountLimit = prefs[Keys.STAR_LIMIT] ?: defaults.starCountLimit,
+                starBrightness = prefs[Keys.STAR_BRIGHTNESS] ?: defaults.starBrightness,
+                surfaceDetailQuality = prefs[Keys.SURFACE_DETAIL] ?: defaults.surfaceDetailQuality,
                 atmosphereQuality = prefs[Keys.ATMO_QUALITY] ?: defaults.atmosphereQuality,
                 cloudLayerEnabled = prefs[Keys.CLOUDS] ?: defaults.cloudLayerEnabled,
                 hdrBloomEnabled = prefs[Keys.BLOOM] ?: defaults.hdrBloomEnabled,
@@ -132,6 +136,8 @@ class SettingsDataStore(
             prefs[Keys.PRESET] = gfx.preset.name
             prefs[Keys.RES_SCALE] = gfx.resolutionScale
             prefs[Keys.STAR_LIMIT] = gfx.starCountLimit
+            prefs[Keys.STAR_BRIGHTNESS] = gfx.starBrightness
+            prefs[Keys.SURFACE_DETAIL] = gfx.surfaceDetailQuality
             prefs[Keys.ATMO_QUALITY] = gfx.atmosphereQuality
             prefs[Keys.CLOUDS] = gfx.cloudLayerEnabled
             prefs[Keys.BLOOM] = gfx.hdrBloomEnabled

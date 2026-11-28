@@ -24,8 +24,10 @@ data class DeviceHardwareProfile(
 
 data class GraphicsSettings(
     val preset: QualityPreset = QualityPreset.AUTO,
-    val resolutionScale: Float = 0.85f,
+    val resolutionScale: Float = 0.90f,
     val starCountLimit: Int = 3500,
+    val starBrightness: Float = 1.0f,
+    val surfaceDetailQuality: Int = 2, // 1=Fast, 2=Standard, 3=High
     val atmosphereQuality: Int = 2, // 0=Off, 1=Simple, 2=Rayleigh+Mie
     val cloudLayerEnabled: Boolean = true,
     val hdrBloomEnabled: Boolean = true,
@@ -40,8 +42,10 @@ data class GraphicsSettings(
             return when (effective) {
                 QualityPreset.LOW -> GraphicsSettings(
                     preset = preset,
-                    resolutionScale = 0.65f,
-                    starCountLimit = 1500,
+                    resolutionScale = 0.70f,
+                    starCountLimit = 1800,
+                    starBrightness = 0.95f,
+                    surfaceDetailQuality = 1,
                     atmosphereQuality = 1,
                     cloudLayerEnabled = false,
                     hdrBloomEnabled = false,
@@ -51,8 +55,10 @@ data class GraphicsSettings(
                 )
                 QualityPreset.MEDIUM -> GraphicsSettings(
                     preset = preset,
-                    resolutionScale = 0.80f,
-                    starCountLimit = 2800,
+                    resolutionScale = 0.85f,
+                    starCountLimit = 3200,
+                    starBrightness = 1.0f,
+                    surfaceDetailQuality = 2,
                     atmosphereQuality = 2,
                     cloudLayerEnabled = true,
                     hdrBloomEnabled = true,
@@ -63,7 +69,9 @@ data class GraphicsSettings(
                 QualityPreset.HIGH -> GraphicsSettings(
                     preset = preset,
                     resolutionScale = 1.0f,
-                    starCountLimit = 4500,
+                    starCountLimit = 4800,
+                    starBrightness = 1.05f,
+                    surfaceDetailQuality = 3,
                     atmosphereQuality = 2,
                     cloudLayerEnabled = true,
                     hdrBloomEnabled = true,
@@ -75,6 +83,8 @@ data class GraphicsSettings(
                     preset = preset,
                     resolutionScale = 1.0f,
                     starCountLimit = 6000,
+                    starBrightness = 1.15f,
+                    surfaceDetailQuality = 3,
                     atmosphereQuality = 2,
                     cloudLayerEnabled = true,
                     hdrBloomEnabled = true,

@@ -101,6 +101,7 @@ class UniverseRenderer(
 
     // Shader programs
     private lateinit var planetProg: GlProgram
+    private lateinit var cloudProg: GlProgram
     private lateinit var atmoProg: GlProgram
     private lateinit var ringProg: GlProgram
     private lateinit var bhProg: GlProgram
@@ -139,6 +140,9 @@ class UniverseRenderer(
     private var currentFps = 60
     private var telemetryTimer = 0f
     private var simTimeAccum = 0f
+    private var lowFpsSeconds = 0f
+    private var highFpsSeconds = 0f
+    private var adaptiveDetailDrop = 0
 
     fun updateCatalog(objects: List<AstronomicalObject>) {
         catalogObjects = objects
@@ -175,6 +179,7 @@ class UniverseRenderer(
         onGpuDetected(rendererStr)
 
         planetProg = GlProgram(ShaderSources.PLANET_VERT, ShaderSources.PLANET_FRAG)
+        cloudProg = GlProgram(ShaderSources.CLOUD_VERT, ShaderSources.CLOUD_FRAG)
         atmoProg = GlProgram(ShaderSources.ATMO_VERT, ShaderSources.ATMO_FRAG)
         ringProg = GlProgram(ShaderSources.RING_VERT, ShaderSources.RING_FRAG)
         bhProg = GlProgram(ShaderSources.BLACKHOLE_VERT, ShaderSources.BLACKHOLE_FRAG)
@@ -217,6 +222,22 @@ class UniverseRenderer(
         fpsFrames++
         if (fpsAccumulator >= 0.5f) {
             currentFps = (fpsFrames / fpsAccumulator).toInt().coerceIn(1, 240)
+            if (graphicsSettings.adaptiveQualityEnabled) {
+                val target = graphicsSettings.targetFps.coerceIn(24, 90)
+                if (currentFps < (target * 0.68f).toInt()) {
+                    lowFpsSeconds += fpsAccumulator
+                    highFpsSeconds = 0f
+                    if (lowFpsSeconds >= 2.5f) adaptiveDetailDrop = 1
+                } else if (currentFps >= (target * 0.88f).toInt()) {
+                    highFpsSeconds += fpsAccumulator
+                    lowFpsSeconds = 0f
+                    if (highFpsSeconds >= 4.0f) adaptiveDetailDrop = 0
+                }
+            } else {
+                adaptiveDetailDrop = 0
+                lowFpsSeconds = 0f
+                highFpsSeconds = 0f
+            }
             fpsAccumulator = 0f
             fpsFrames = 0
         }
@@ -416,7 +437,7 @@ class UniverseRenderer(
             val dir = deltaPc / len
             val skyR = 1400f
             val rgb = CosmicFormatter.kelvinToRgb(st.tempK)
-            val magFactor = (7.2f - st.magnitude).coerceIn(0.6f, 4.8f)
+            val magFactor = (4.65f - st.magnitude * 0.54f).coerceIn(0.65f, 4.65f)
 
             skyStarFloats[ptr++] = (dir.x * skyR).toFloat()
             skyStarFloats[ptr++] = (dir.y * skyR).toFloat()
@@ -440,7 +461,7 @@ class UniverseRenderer(
             val skyR = 1350f
             val rgb = CosmicFormatter.kelvinToRgb(obj.meanTempK ?: 5700.0)
             val appMag = (obj.apparentMagnitude ?: 4.0).toFloat()
-            val magSize = (6.8f - appMag * 0.7f).coerceIn(2.0f, 7.5f)
+            val magSize = (5.4f - appMag * 0.58f).coerceIn(1.2f, 5.4f)
 
             if (ptr + 7 > skyStarFloats.size) break
             skyStarFloats[ptr++] = (dir.x * skyR).toFloat()
@@ -460,7 +481,8 @@ class UniverseRenderer(
 
         starProg.use()
         GLES30.glUniformMatrix4fv(starProg.uniform("uViewProjMatrix"), 1, false, vpMatrix, 0)
-        GLES30.glUniform1f(starProg.uniform("uPixelScale"), (viewportH / 720f).coerceIn(1.0f, 3.2f) * 1.4f)
+        GLES30.glUniform1f(starProg.uniform("uPixelScale"), (viewportH / 720f).coerceIn(1.0f, 3.0f) * 1.25f)
+        GLES30.glUniform1f(starProg.uniform("uStarBrightness"), gfx.starBrightness)
         GLES30.glUniform1f(starProg.uniform("uBloomEnabled"), if (gfx.hdrBloomEnabled) 1f else 0f)
 
         GLES30.glBindVertexArray(starVao)
@@ -713,14 +735,18 @@ class UniverseRenderer(
             else -> 12
         }
 
+        val effectiveSurfaceDetail = (graphicsSettings.surfaceDetailQuality - adaptiveDetailDrop).coerceIn(1, 3)
+        val objSeed = (obj.id.hashCode() and 0xFFF).toFloat()
+
         // 1. Solid Sphere Pass
         planetProg.use()
         GLES30.glUniformMatrix4fv(planetProg.uniform("uModelMatrix"), 1, false, modelMatrix, 0)
         GLES30.glUniformMatrix4fv(planetProg.uniform("uViewProjMatrix"), 1, false, vpMatrix, 0)
         GLES30.glUniform3f(planetProg.uniform("uCamRelativePos"), camRelX, camRelY, camRelZ)
         GLES30.glUniform1i(planetProg.uniform("uStyle"), styleInt)
+        GLES30.glUniform1i(planetProg.uniform("uSurfaceDetail"), effectiveSurfaceDetail)
         GLES30.glUniform1f(planetProg.uniform("uTime"), simTimeAccum)
-        GLES30.glUniform1f(planetProg.uniform("uSeed"), (obj.id.hashCode() and 0xFFF).toFloat())
+        GLES30.glUniform1f(planetProg.uniform("uSeed"), objSeed)
         GLES30.glUniform1f(planetProg.uniform("uCloudsEnabled"), if (graphicsSettings.cloudLayerEnabled) 1f else 0f)
         GLES30.glUniform3f(planetProg.uniform("uSunDir"), sunDir.x.toFloat(), sunDir.y.toFloat(), sunDir.z.toFloat())
         GLES30.glUniform3f(planetProg.uniform("uPrimaryColor"), pRgb[0], pRgb[1], pRgb[2])
@@ -728,33 +754,39 @@ class UniverseRenderer(
         GLES30.glUniform3f(planetProg.uniform("uAtmoColor"), aRgb[0], aRgb[1], aRgb[2])
         sphereMesh.draw()
 
-        // 2. Planetary Rings Pass (Saturn, Uranus, Neptune, Jupiter)
-        if (obj.hasRings) {
-            GLES30.glDisable(GLES30.GL_CULL_FACE)
+        val altRatio = (distKm / obj.radiusKm).toFloat()
+
+        // 2. Dedicated Floating 3D Cloud Layer Pass (Earth & Oceanic Exoplanets)
+        val hasDistinctCloudDeck = graphicsSettings.cloudLayerEnabled &&
+            (obj.visualStyle == VisualStyle.EARTH || obj.visualStyle == VisualStyle.EXO_OCEAN)
+        if (hasDistinctCloudDeck) {
+            val cloudScale = 1.0085f
             GLES30.glDepthMask(false)
+            GLES30.glCullFace(if (altRatio < cloudScale) GLES30.GL_FRONT else GLES30.GL_BACK)
             Matrix.setIdentityM(modelMatrix, 0)
             Matrix.rotateM(modelMatrix, 0, obj.axialTiltDeg.toFloat(), 0f, 0f, 1f)
-            Matrix.scaleM(modelMatrix, 0, renderRadius, renderRadius, renderRadius)
+            Matrix.rotateM(modelMatrix, 0, rotDeg, 0f, 1f, 0f)
+            Matrix.scaleM(modelMatrix, 0, renderRadius * cloudScale, renderRadius * cloudScale, renderRadius * cloudScale)
 
-            val ringRgb = hexToRgb(obj.ringColorHex)
-            ringProg.use()
-            GLES30.glUniformMatrix4fv(ringProg.uniform("uModelMatrix"), 1, false, modelMatrix, 0)
-            GLES30.glUniformMatrix4fv(ringProg.uniform("uViewProjMatrix"), 1, false, vpMatrix, 0)
-            GLES30.glUniform3f(ringProg.uniform("uCamRelativePos"), camRelX, camRelY, camRelZ)
-            GLES30.glUniform3f(ringProg.uniform("uRingColor"), ringRgb[0], ringRgb[1], ringRgb[2])
-            GLES30.glUniform3f(ringProg.uniform("uSunDir"), sunDir.x.toFloat(), sunDir.y.toFloat(), sunDir.z.toFloat())
-            GLES30.glUniform1f(ringProg.uniform("uPlanetRadiusRender"), renderRadius)
-            ringMesh.draw()
+            cloudProg.use()
+            GLES30.glUniformMatrix4fv(cloudProg.uniform("uModelMatrix"), 1, false, modelMatrix, 0)
+            GLES30.glUniformMatrix4fv(cloudProg.uniform("uViewProjMatrix"), 1, false, vpMatrix, 0)
+            GLES30.glUniform3f(cloudProg.uniform("uCamRelativePos"), camRelX, camRelY, camRelZ)
+            GLES30.glUniform1f(cloudProg.uniform("uTime"), simTimeAccum)
+            GLES30.glUniform1f(cloudProg.uniform("uSeed"), objSeed)
+            GLES30.glUniform1i(cloudProg.uniform("uSurfaceDetail"), effectiveSurfaceDetail)
+            GLES30.glUniform3f(cloudProg.uniform("uSunDir"), sunDir.x.toFloat(), sunDir.y.toFloat(), sunDir.z.toFloat())
+            GLES30.glUniform3f(cloudProg.uniform("uAtmoColor"), aRgb[0], aRgb[1], aRgb[2])
+            sphereMesh.draw()
 
+            GLES30.glCullFace(GLES30.GL_BACK)
             GLES30.glDepthMask(true)
-            GLES30.glEnable(GLES30.GL_CULL_FACE)
         }
 
         // 3. Rayleigh/Mie Atmospheric Scattering Shell Pass
         if (obj.atmosphereDensity > 0.02f && graphicsSettings.atmosphereQuality > 0) {
-            val altRatio = (distKm / obj.radiusKm).toFloat()
             val atmoScale = if (obj.type == ObjectType.STAR) 1.14f else 1.048f
-            // Transition smoothly into atmospheric sky dome when descending below 1.25 planet radii
+            // Transition smoothly into atmospheric sky dome when descending below 1.35 planet radii
             val altitudeHaze = (1f - ((altRatio - 1.002f) / 0.35f)).coerceIn(0f, 1f)
 
             GLES30.glDepthMask(false)
@@ -775,6 +807,28 @@ class UniverseRenderer(
 
             GLES30.glCullFace(GLES30.GL_BACK)
             GLES30.glDepthMask(true)
+        }
+
+        // 4. Planetary Rings Pass (Saturn, Uranus, Neptune, Jupiter)
+        if (obj.hasRings) {
+            GLES30.glDisable(GLES30.GL_CULL_FACE)
+            GLES30.glDepthMask(false)
+            Matrix.setIdentityM(modelMatrix, 0)
+            Matrix.rotateM(modelMatrix, 0, obj.axialTiltDeg.toFloat(), 0f, 0f, 1f)
+            Matrix.scaleM(modelMatrix, 0, renderRadius, renderRadius, renderRadius)
+
+            val ringRgb = hexToRgb(obj.ringColorHex)
+            ringProg.use()
+            GLES30.glUniformMatrix4fv(ringProg.uniform("uModelMatrix"), 1, false, modelMatrix, 0)
+            GLES30.glUniformMatrix4fv(ringProg.uniform("uViewProjMatrix"), 1, false, vpMatrix, 0)
+            GLES30.glUniform3f(ringProg.uniform("uCamRelativePos"), camRelX, camRelY, camRelZ)
+            GLES30.glUniform3f(ringProg.uniform("uRingColor"), ringRgb[0], ringRgb[1], ringRgb[2])
+            GLES30.glUniform3f(ringProg.uniform("uSunDir"), sunDir.x.toFloat(), sunDir.y.toFloat(), sunDir.z.toFloat())
+            GLES30.glUniform1f(ringProg.uniform("uPlanetRadiusRender"), renderRadius)
+            ringMesh.draw()
+
+            GLES30.glDepthMask(true)
+            GLES30.glEnable(GLES30.GL_CULL_FACE)
         }
     }
 
