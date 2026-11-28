@@ -79,7 +79,7 @@ class SphereMesh(stacks: Int = 48, slices: Int = 64) {
     }
 }
 
-class RingMesh(innerFactor: Float = 1.24f, outerFactor: Float = 2.38f, segments: Int = 96) {
+class RingMesh(segments: Int = 144) {
     private val vao = IntArray(1)
     private val vbo = IntArray(1)
     private val vertexCount = (segments + 1) * 2
@@ -91,10 +91,10 @@ class RingMesh(innerFactor: Float = 1.24f, outerFactor: Float = 2.38f, segments:
             val angle = 2.0 * PI * i / segments
             val cx = cos(angle).toFloat()
             val sz = sin(angle).toFloat()
-            // Inner vertex
-            verts[ptr++] = cx * innerFactor; verts[ptr++] = 0f; verts[ptr++] = sz * innerFactor; verts[ptr++] = 0f
-            // Outer vertex
-            verts[ptr++] = cx * outerFactor; verts[ptr++] = 0f; verts[ptr++] = sz * outerFactor; verts[ptr++] = 1f
+            // Inner vertex (radialT = 0)
+            verts[ptr++] = cx; verts[ptr++] = 0f; verts[ptr++] = sz; verts[ptr++] = 0f
+            // Outer vertex (radialT = 1)
+            verts[ptr++] = cx; verts[ptr++] = 0f; verts[ptr++] = sz; verts[ptr++] = 1f
         }
         val vBuf = ByteBuffer.allocateDirect(verts.size * 4).order(ByteOrder.nativeOrder()).asFloatBuffer()
         vBuf.put(verts).position(0)

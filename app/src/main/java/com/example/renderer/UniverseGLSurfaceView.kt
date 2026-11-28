@@ -35,10 +35,6 @@ class UniverseGLSurfaceView(
 ) : GLSurfaceView(context) {
 
     private var lastTwistAngleRad: Float? = null
-    private var requestedResolutionScale: Float = 1.0f
-    private var lastAppliedW: Int = -1
-    private var lastAppliedH: Int = -1
-    private var isFixedSizeActive: Boolean = false
 
     private val gestureDetector = GestureDetector(context, object : GestureDetector.SimpleOnGestureListener() {
         override fun onDown(e: MotionEvent): Boolean = true
@@ -94,40 +90,8 @@ class UniverseGLSurfaceView(
     }
 
     fun updateResolutionScale(scale: Float) {
-        val clamped = scale.coerceIn(0.60f, 1.0f)
-        if (kotlin.math.abs(clamped - requestedResolutionScale) > 0.01f) {
-            requestedResolutionScale = clamped
-            if (width > 0 && height > 0) {
-                applyResolutionScale(width, height)
-            }
-        }
-    }
-
-    override fun onSizeChanged(w: Int, h: Int, oldw: Int, oldh: Int) {
-        super.onSizeChanged(w, h, oldw, oldh)
-        if (w > 0 && h > 0) {
-            applyResolutionScale(w, h)
-        }
-    }
-
-    private fun applyResolutionScale(viewW: Int, viewH: Int) {
-        if (requestedResolutionScale >= 0.99f) {
-            if (isFixedSizeActive) {
-                holder.setSizeFromLayout()
-                isFixedSizeActive = false
-                lastAppliedW = viewW
-                lastAppliedH = viewH
-            }
-        } else {
-            val targetW = (viewW * requestedResolutionScale).toInt().coerceAtLeast(320)
-            val targetH = (viewH * requestedResolutionScale).toInt().coerceAtLeast(320)
-            if (!isFixedSizeActive || targetW != lastAppliedW || targetH != lastAppliedH) {
-                holder.setFixedSize(targetW, targetH)
-                isFixedSizeActive = true
-                lastAppliedW = targetW
-                lastAppliedH = targetH
-            }
-        }
+        // Internal resolution scaling is applied dynamically via UniverseRenderer's offscreen Scene FBO
+        // so slider adjustments never recreate the native SurfaceHolder buffers.
     }
 
     override fun onTouchEvent(event: MotionEvent): Boolean {

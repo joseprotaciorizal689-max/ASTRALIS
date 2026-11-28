@@ -252,4 +252,46 @@ class AstralisCoreUnitTest {
         assertFalse(low.cloudLayerEnabled)
         assertTrue(ultra.cloudLayerEnabled)
     }
+
+    @Test
+    fun ringedPlanets_haveValidPerBodyInnerAndOuterRadiusFactors() {
+        val ringed = SolarSystemCatalog.objects.filter { it.hasRings }
+        assertTrue("Expected ringed planets in Solar System catalog", ringed.size >= 4)
+        for (body in ringed) {
+            assertTrue(
+                "${body.name} ringInnerRadiusFactor (${body.ringInnerRadiusFactor}) must be > 1.05",
+                body.ringInnerRadiusFactor > 1.05f
+            )
+            assertTrue(
+                "${body.name} ringOuterRadiusFactor (${body.ringOuterRadiusFactor}) must exceed inner (${body.ringInnerRadiusFactor})",
+                body.ringOuterRadiusFactor > body.ringInnerRadiusFactor + 0.1f
+            )
+        }
+    }
+
+    @Test
+    fun glslShaders_startWithEs300DirectiveAndIncludeBloomStages() {
+        val shaders = listOf(
+            com.example.renderer.ShaderSources.PLANET_VERT,
+            com.example.renderer.ShaderSources.PLANET_FRAG,
+            com.example.renderer.ShaderSources.CLOUD_VERT,
+            com.example.renderer.ShaderSources.CLOUD_FRAG,
+            com.example.renderer.ShaderSources.ATMO_VERT,
+            com.example.renderer.ShaderSources.ATMO_FRAG,
+            com.example.renderer.ShaderSources.RING_VERT,
+            com.example.renderer.ShaderSources.RING_FRAG,
+            com.example.renderer.ShaderSources.STAR_VERT,
+            com.example.renderer.ShaderSources.STAR_FRAG,
+            com.example.renderer.ShaderSources.BLOOM_QUAD_VERT,
+            com.example.renderer.ShaderSources.BLOOM_BRIGHT_FRAG,
+            com.example.renderer.ShaderSources.BLOOM_BLUR_FRAG,
+            com.example.renderer.ShaderSources.BLOOM_COMPOSITE_FRAG
+        )
+        for (src in shaders) {
+            assertTrue("Shader must start with #version 300 es", src.startsWith("#version 300 es"))
+        }
+        assertTrue(com.example.renderer.ShaderSources.RING_VERT.contains("uRingInner"))
+        assertTrue(com.example.renderer.ShaderSources.RING_VERT.contains("uRingOuter"))
+        assertTrue(com.example.renderer.ShaderSources.ATMO_FRAG.contains("uRimFalloff"))
+    }
 }
