@@ -296,6 +296,9 @@ class AstralisCoreUnitTest {
         for (src in shaders) {
             assertTrue("Shader must start with #version 300 es", src.startsWith("#version 300 es"))
         }
+        assertTrue(com.example.renderer.ShaderSources.PLANET_FRAG.contains("uCamDistRatio"))
+        assertTrue(com.example.renderer.ShaderSources.PLANET_FRAG.contains("uScreenCoverage"))
+        assertTrue(com.example.renderer.ShaderSources.CLOUD_FRAG.contains("uCamDistRatio"))
         assertTrue(com.example.renderer.ShaderSources.RING_VERT.contains("uRingInner"))
         assertTrue(com.example.renderer.ShaderSources.RING_VERT.contains("uRingOuter"))
         assertTrue(com.example.renderer.ShaderSources.ATMO_FRAG.contains("uRimFalloff"))
@@ -304,8 +307,11 @@ class AstralisCoreUnitTest {
         assertTrue(com.example.renderer.ShaderSources.BLACKHOLE_FRAG.contains("uSteps"))
         assertTrue(com.example.renderer.ShaderSources.BLACKHOLE_FRAG.contains("uDiskNormal"))
         assertTrue(com.example.renderer.ShaderSources.DEEP_SKY_VOL_FRAG.contains("uVolSteps"))
+        assertTrue(com.example.renderer.ShaderSources.DEEP_SKY_VOL_FRAG.contains("uVolDetail"))
+        assertTrue(com.example.renderer.ShaderSources.DEEP_SKY_VOL_FRAG.contains("uScreenCoverage"))
         assertTrue(com.example.renderer.ShaderSources.DEEP_SKY_VOL_FRAG.contains("uDeepStyle"))
         assertTrue(com.example.renderer.ShaderSources.GALAXY_VERT.contains("aKind"))
+        assertTrue(com.example.renderer.ShaderSources.GALAXY_VERT.contains("uMaxPointPx"))
     }
 
     @Test

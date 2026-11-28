@@ -65,12 +65,38 @@ object ShaderSources {
             return v;
         }
 
+        float fbm2(vec3 p) {
+            float v = 0.0;
+            float a = 0.5;
+            for (int i = 0; i < 2; i++) {
+                v += a * snoise(p);
+                p = p * 2.13 + vec3(9.7, 5.1, 11.3);
+                a *= 0.5;
+            }
+            return v;
+        }
+
         float fbm3(vec3 p) {
             float v = 0.0;
             float a = 0.5;
             for (int i = 0; i < 3; i++) {
                 v += a * snoise(p);
                 p = p * 2.11 + vec3(7.3, 11.9, 3.7);
+                a *= 0.5;
+            }
+            return v;
+        }
+
+        float ridgedFbm3(vec3 p) {
+            float v = 0.0;
+            float a = 0.5;
+            float w = 1.0;
+            for (int i = 0; i < 3; i++) {
+                float n = 1.0 - abs(snoise(p));
+                n = n * n * w;
+                w = clamp(n * 1.6, 0.0, 1.0);
+                v += n * a;
+                p = p * 2.13 + vec3(5.9, 17.3, 9.1);
                 a *= 0.5;
             }
             return v;
@@ -93,7 +119,7 @@ object ShaderSources {
     """
 
     private const val CLOUD_FIELD_GLSL = """
-        float planetaryCloudDensity(vec3 p, float time, float seed, int detail) {
+        float planetaryCloudDensity(vec3 p, float time, float seed, int detail, float camDistRatio) {
             vec3 sOff = vec3(seed * 0.37, seed * 0.71, seed * 0.19);
             // Slow time-based Coriolis zonal drift (never framerate-coupled)
             float zonalShear = time * (0.0026 + 0.0014 * cos(p.y * 3.14159));
@@ -101,7 +127,7 @@ object ShaderSources {
             float sa = sin(zonalShear);
             vec3 pr = vec3(p.x * ca - p.z * sa, p.y, p.x * sa + p.z * ca) + sOff * 0.02;
 
-            // Synoptic cyclone domain warp
+            // Synoptic cyclone domain warp (reduced to 2D/3-axis snoise, LOD-scaled by distance)
             vec3 warp = vec3(
                 snoise(pr * 2.1 + vec3(1.7, 4.3, 2.1)),
                 snoise(pr * 2.1 + vec3(6.2, 1.1, 8.4)),
@@ -113,9 +139,9 @@ object ShaderSources {
             float itcz = exp(-p.y * p.y * 16.0) * 0.16;
             float sb = abs(p.y) - 0.52;
             float stormBelt = exp(-(sb * sb) * 18.0) * 0.12;
-            float macro = fbm3(pw * 2.6);
-            float fine = (detail >= 2) ? snoise(pw * 8.2 + warp * 0.65) * 0.30 : 0.0;
-            float wisps = (detail >= 3) ? snoise(pw * 19.5 + warp * 0.9) * 0.14 : 0.0;
+            float macro = (detail >= 2 && camDistRatio < 18.0) ? fbm2(pw * 2.6) : snoise(pw * 2.6) * 0.65;
+            float fine = (detail >= 2 && camDistRatio < 12.0) ? snoise(pw * 8.2 + warp * 0.65) * 0.30 : 0.0;
+            float wisps = (detail >= 3 && camDistRatio < 4.5) ? snoise(pw * 21.0 + warp * 0.9) * 0.15 : 0.0;
 
             float d = macro + fine + wisps + itcz + stormBelt;
             return smoothstep(0.07, 0.55, d);
@@ -163,6 +189,8 @@ object ShaderSources {
         uniform float uTime;
         uniform float uSeed;
         uniform float uCloudsEnabled;
+        uniform float uCamDistRatio;
+        uniform float uScreenCoverage;
         uniform vec3 uSunDir;
         uniform vec3 uPrimaryColor;
         uniform vec3 uSecondaryColor;
@@ -173,11 +201,11 @@ object ShaderSources {
         $NOISE_GLSL
         $CLOUD_FIELD_GLSL
 
-        mediump float sampleReliefFast(vec3 p, vec3 pw, vec3 sOff, float landInterior) {
+        mediump float sampleReliefFast(vec3 p, vec3 pw, vec3 sOff, float landInterior, int lod) {
             if (uStyle == 0) {
-                float r = (uSurfaceDetail >= 3)
-                    ? ridgedFbm(pw * 4.2 + sOff * 0.02)
-                    : fbm3(pw * 4.2 + sOff * 0.02);
+                float r = (lod >= 3)
+                    ? ridgedFbm3(pw * 4.2 + sOff * 0.02)
+                    : fbm2(pw * 4.2 + sOff * 0.02);
                 return r * 0.28 * landInterior + snoise(p * 14.0) * 0.045;
             } else if (uStyle == 1) {
                 float c1 = abs(snoise(p * 8.5 + sOff));
@@ -185,20 +213,20 @@ object ShaderSources {
                 return smoothstep(0.0, 0.24, c1) * 0.30 + smoothstep(0.0, 0.20, c2) * 0.18;
             } else if (uStyle == 3) {
                 float rift = 1.0 - smoothstep(0.0, 0.08, abs(snoise(p * 4.5 + sOff)));
-                return fbm3(p * 3.8 + sOff) * 0.65 - rift * 0.22;
+                return fbm2(p * 3.8 + sOff) * 0.65 - rift * 0.22;
             } else {
-                return fbm3(p * 4.0 + sOff);
+                return fbm2(p * 4.0 + sOff);
             }
         }
 
-        vec3 computeFastBumpNormal(vec3 p, vec3 pw, vec3 N, vec3 sOff, float landInterior, float strength) {
+        vec3 computeFastBumpNormal(vec3 p, vec3 pw, vec3 N, vec3 sOff, float landInterior, float strength, int lod) {
             float eps = 0.004;
             vec3 upRef = (abs(p.y) < 0.99) ? vec3(0.0, 1.0, 0.0) : vec3(1.0, 0.0, 0.0);
             vec3 T = normalize(cross(upRef, p));
             vec3 B = cross(p, T);
-            float h0 = sampleReliefFast(p, pw, sOff, landInterior);
-            float hT = sampleReliefFast(normalize(p + T * eps), normalize(pw + T * eps), sOff, landInterior);
-            float hB = sampleReliefFast(normalize(p + B * eps), normalize(pw + B * eps), sOff, landInterior);
+            float h0 = sampleReliefFast(p, pw, sOff, landInterior, lod);
+            float hT = sampleReliefFast(normalize(p + T * eps), normalize(pw + T * eps), sOff, landInterior, lod);
+            float hB = sampleReliefFast(normalize(p + B * eps), normalize(pw + B * eps), sOff, landInterior, lod);
             vec3 tangentGrad = (T * ((hT - h0) / eps) + B * ((hB - h0) / eps)) * strength;
             float scaleEst = max(length(uModelMatrix[0].xyz), 1e-6);
             mat3 rotOnly = mat3(uModelMatrix) / scaleEst;
@@ -212,9 +240,20 @@ object ShaderSources {
             vec3 p = normalize(vObjNormal);
             vec3 seedOffset = vec3(uSeed * 1.37, uSeed * 2.91, uSeed * 0.73);
 
+            // Distance- and screen-coverage-aware LOD: crisp micro-detail up close, fast octaves when small/distant
+            float closeFactor = clamp(1.0 - smoothstep(1.15, 5.5, uCamDistRatio), 0.0, 1.0);
+            int effectiveLod = uSurfaceDetail;
+            if (uCamDistRatio > 9.0 && uScreenCoverage < 0.16 && effectiveLod > 1) {
+                effectiveLod = 1;
+            } else if (uCamDistRatio > 4.2 && uScreenCoverage < 0.35 && effectiveLod > 2) {
+                effectiveLod = 2;
+            }
+
             // Style 10: Self-luminous Star Plasma
             if (uStyle == 10) {
-                float gran = fbm(p * 7.8 + vec3(uTime * 0.06, -uTime * 0.04, uTime * 0.05));
+                float gran = (effectiveLod >= 2)
+                    ? fbm3(p * 7.8 + vec3(uTime * 0.06, -uTime * 0.04, uTime * 0.05))
+                    : fbm2(p * 7.8 + vec3(uTime * 0.06, -uTime * 0.04, uTime * 0.05));
                 float spot = smoothstep(0.44, 0.64, snoise(p * 3.6 + vec3(uTime * 0.015)));
                 float ndotv = max(dot(N, V), 0.0001);
                 float limb = pow(ndotv, 0.45);
@@ -240,22 +279,29 @@ object ShaderSources {
             if (uStyle == 0) {
                 // EARTH: Domain-warped tectonic plates, mountain cordilleras, coherent climate biomes & coastal bathymetry
                 vec3 plateWarp = vec3(
-                    fbm3(p * 1.45 + vec3(4.1, 1.7, 2.9)),
-                    fbm3(p * 1.45 + vec3(9.3, 5.2, 1.1)),
-                    fbm3(p * 1.45 + vec3(2.4, 8.6, 6.7))
+                    fbm2(p * 1.45 + vec3(4.1, 1.7, 2.9)),
+                    fbm2(p * 1.45 + vec3(9.3, 5.2, 1.1)),
+                    fbm2(p * 1.45 + vec3(2.4, 8.6, 6.7))
                 );
                 vec3 pw = normalize(p + plateWarp * 0.36);
-                float contBase = fbm(pw * 1.65 + seedOffset * 0.01);
-                float coastalDetail = (uSurfaceDetail >= 2) ? fbm3(p * 9.5 + vec3(3.2)) * 0.16 : snoise(p * 8.0) * 0.12;
-                float ridge = (uSurfaceDetail >= 2) ? ridgedFbm(pw * 4.2 + seedOffset * 0.02) : 0.25;
-                float landInterior = smoothstep(0.02, 0.26, contBase);
+                float contBase = (effectiveLod >= 2)
+                    ? fbm(pw * 1.65 + seedOffset * 0.01)
+                    : fbm2(pw * 1.65 + seedOffset * 0.01);
+                float coastalDetail = (effectiveLod >= 2)
+                    ? fbm2(p * 9.5 + vec3(3.2)) * 0.16
+                    : snoise(p * 8.0) * 0.12;
+                float landInterior = smoothstep(0.015, 0.25, contBase);
+                // Only evaluate ridged mountains on land interiors to save ALU across ocean pixels
+                float ridge = (effectiveLod >= 2 && landInterior > 0.02)
+                    ? ridgedFbm3(pw * 4.2 + seedOffset * 0.02)
+                    : 0.20;
                 float elevation = contBase + coastalDetail + ridge * 0.26 * landInterior;
 
                 float lat = abs(p.y);
                 float polarNoise = snoise(p * 6.5) * 0.06;
                 float iceMask = smoothstep(0.75, 0.90, lat + polarNoise + max(elevation, 0.0) * 0.14);
 
-                // Smooth coastal transition (no jagged step between ocean and land!)
+                // Smooth coastal transition
                 float landBlend = smoothstep(-0.018, 0.022, elevation);
 
                 // Ocean bathymetry palette
@@ -266,10 +312,10 @@ object ShaderSources {
                 vec3 oceanCol = mix(abyssal, pelagic, smoothstep(0.0, 0.65, shelf));
                 oceanCol = mix(oceanCol, coastalShelf, smoothstep(0.62, 1.0, shelf));
 
-                // Ocean wave micro-specular + Fresnel sky reflection
+                // Ocean wave micro-specular + Fresnel sky reflection (waves evaluated only up close)
                 vec3 oceanN = N;
-                if (uSurfaceDetail >= 3) {
-                    float wave = snoise(p * 130.0 + vec3(uTime * 0.12));
+                if (effectiveLod >= 3 && closeFactor > 0.08 && landBlend < 0.98 && iceMask < 0.95) {
+                    float wave = snoise(p * 115.0 + vec3(uTime * 0.12));
                     oceanN = normalize(N + vec3(wave * 0.012, 0.0, -wave * 0.012));
                 }
                 float fresnelWater = 0.02 + 0.98 * pow(max(1.0 - max(dot(oceanN, V), 0.0), 0.0001), 5.0);
@@ -277,7 +323,7 @@ object ShaderSources {
                 float oceanSpec = (sunGlint + fresnelWater * 0.18) * (1.0 - landBlend) * (1.0 - iceMask);
 
                 // Coherent Earth land biomes (rainforest, temperate, desert belt, boreal, alpine)
-                float moisture = fbm3(pw * 2.8 + vec3(11.4, 2.2, 7.8));
+                float moisture = (landBlend > 0.01) ? fbm2(pw * 2.8 + vec3(11.4, 2.2, 7.8)) : 0.0;
                 float stb = (lat - 0.30) * 4.4;
                 float subtropicBelt = exp(-(stb * stb));
                 float aridMask = clamp(subtropicBelt * 0.85 + smoothstep(0.05, 0.45, -moisture) * 0.55, 0.0, 1.0);
@@ -300,24 +346,30 @@ object ShaderSources {
                 landCol = mix(landCol, alpineRock, smoothstep(0.26, 0.48, elevation));
                 landCol = mix(landCol, vec3(0.90, 0.94, 0.98), smoothstep(0.46, 0.64, elevation));
 
+                // Single-octave micro-detail when flying close to terrain
+                if (closeFactor > 0.03 && landBlend > 0.05) {
+                    float microGrain = snoise(p * 46.0 + seedOffset * 0.3) * 0.08 * closeFactor;
+                    landCol *= (1.0 + microGrain);
+                }
+
                 albedo = mix(oceanCol, landCol, landBlend);
                 albedo = mix(albedo, vec3(0.91, 0.95, 0.99), iceMask);
                 specular = oceanSpec;
 
-                if (uSurfaceDetail >= 2) {
-                    vec3 bumpN = computeFastBumpNormal(p, pw, N, seedOffset, landInterior, 0.072 * landBlend * (1.0 - iceMask * 0.6));
+                if (effectiveLod >= 2 && landBlend > 0.04 && uCamDistRatio < 8.5) {
+                    vec3 bumpN = computeFastBumpNormal(p, pw, N, seedOffset, landInterior, 0.072 * landBlend * (1.0 - iceMask * 0.6), effectiveLod);
                     bumpNdotl = dot(bumpN, L);
                 }
 
-                // Moving cloud shadows cast onto Earth's oceans and terrain
-                if (uCloudsEnabled > 0.5 && uSurfaceDetail >= 2) {
+                // Moving cloud shadows cast onto sunlit hemisphere only
+                if (uCloudsEnabled > 0.5 && effectiveLod >= 2 && ndotl > -0.10) {
                     vec3 pCloudShadow = normalize(p + vSunLocal * 0.011);
-                    cloudShadow = planetaryCloudDensity(pCloudShadow, uTime, uSeed, uSurfaceDetail) * 0.58;
+                    cloudShadow = planetaryCloudDensity(pCloudShadow, uTime, uSeed, effectiveLod, uCamDistRatio) * 0.58;
                 }
 
                 // Refined night-side city light clusters along habitable coasts & temperate lowlands
                 float nightMask = smoothstep(0.06, -0.22, ndotl);
-                if (nightMask > 0.005) {
+                if (nightMask > 0.005 && landBlend > 0.1) {
                     float metro = smoothstep(0.18, 0.52, snoise(p * 12.0 + vec3(2.1)));
                     float urban = smoothstep(0.05, 0.45, snoise(p * 34.0)) * smoothstep(0.10, 0.45, snoise(p * 74.0));
                     float coastalBelt = 1.0 - smoothstep(0.02, 0.25, elevation);
@@ -327,42 +379,48 @@ object ShaderSources {
                     nightEmissive = vec3(1.0, 0.72, 0.36) * cityDensity * nightMask * clamp(cloudAtten, 0.2, 1.0) * 1.6;
                 }
             } else if (uStyle == 1) {
-                // MERCURY / MOON: crisp crater bowls + raised ejecta rims, basalt maria & relief
-                float baseNoise = fbm(p * 3.5 + seedOffset);
+                // MERCURY / MOON: crisp crater bowls + raised ejecta rims, basalt maria & close-up regolith grain
+                float baseNoise = (effectiveLod >= 2) ? fbm3(p * 3.5 + seedOffset) : fbm2(p * 3.5 + seedOffset);
                 float c1 = abs(snoise(p * 9.0 + seedOffset));
                 float c2 = abs(snoise(p * 22.0 + seedOffset * 1.7));
                 float rim1 = smoothstep(0.14, 0.24, c1) * (1.0 - smoothstep(0.24, 0.36, c1));
                 float craters = smoothstep(0.0, 0.24, c1) * 0.34 + smoothstep(0.0, 0.20, c2) * 0.24 + rim1 * 0.16;
+                float micro = (closeFactor > 0.04) ? snoise(p * 48.0 + seedOffset) * 0.065 * closeFactor : 0.0;
                 float maria = smoothstep(-0.24, 0.20, baseNoise);
-                albedo = mix(uSecondaryColor, uPrimaryColor, maria) * (0.62 + craters * 0.68);
-                if (uSurfaceDetail >= 2) {
-                    bumpNdotl = dot(computeFastBumpNormal(p, p, N, seedOffset, 1.0, 0.058), L);
+                albedo = mix(uSecondaryColor, uPrimaryColor, maria) * (0.62 + craters * 0.68 + micro);
+                if (effectiveLod >= 2 && uCamDistRatio < 8.5) {
+                    bumpNdotl = dot(computeFastBumpNormal(p, p, N, seedOffset, 1.0, 0.058, effectiveLod), L);
                 }
             } else if (uStyle == 2) {
                 // VENUS / TITAN: thick super-rotating cloud chevrons with fBm shear
-                float swirl = fbm(vec3(p.x * 2.4 + uTime * 0.006, p.y * 5.2, p.z * 2.4));
-                float fineHaze = (uSurfaceDetail >= 2) ? snoise(p * 11.0 + vec3(swirl * 1.6)) * 0.14 : 0.0;
+                float swirl = (effectiveLod >= 2)
+                    ? fbm3(vec3(p.x * 2.4 + uTime * 0.006, p.y * 5.2, p.z * 2.4))
+                    : fbm2(vec3(p.x * 2.4 + uTime * 0.006, p.y * 5.2, p.z * 2.4));
+                float fineHaze = (effectiveLod >= 2 && closeFactor > 0.05) ? snoise(p * 11.0 + vec3(swirl * 1.6)) * 0.14 : 0.0;
                 float bands = 0.5 + 0.5 * sin(p.y * 11.5 + swirl * 3.6 + fineHaze);
                 albedo = mix(uSecondaryColor, uPrimaryColor, bands * 0.76 + swirl * 0.24);
             } else if (uStyle == 3) {
                 // MARS: rusty highlands, dark basalt plains, canyon scarps, polar ice caps
-                float terrain = fbm(p * 3.2 + seedOffset);
-                float fine = fbm3(p * 13.5);
+                float terrain = (effectiveLod >= 2) ? fbm3(p * 3.2 + seedOffset) : fbm2(p * 3.2 + seedOffset);
+                float fine = (effectiveLod >= 2) ? fbm2(p * 13.5) : 0.0;
+                float micro = (closeFactor > 0.04) ? snoise(p * 42.0 + seedOffset) * 0.07 * closeFactor : 0.0;
                 float rift = 1.0 - smoothstep(0.0, 0.075, abs(snoise(p * 4.5 + seedOffset)));
                 float ice = smoothstep(0.84, 0.94, abs(p.y) + terrain * 0.04);
-                albedo = mix(uSecondaryColor, uPrimaryColor, smoothstep(-0.24, 0.30, terrain + fine * 0.22));
+                albedo = mix(uSecondaryColor, uPrimaryColor, smoothstep(-0.24, 0.30, terrain + fine * 0.22)) * (1.0 + micro);
                 albedo = mix(albedo, uSecondaryColor * 0.72, rift * 0.48);
                 albedo = mix(albedo, vec3(0.94, 0.92, 0.90), ice);
-                if (uSurfaceDetail >= 2) {
-                    bumpNdotl = dot(computeFastBumpNormal(p, p, N, seedOffset, 1.0, 0.062), L);
+                if (effectiveLod >= 2 && uCamDistRatio < 8.5) {
+                    bumpNdotl = dot(computeFastBumpNormal(p, p, N, seedOffset, 1.0, 0.062, effectiveLod), L);
                 }
             } else if (uStyle == 4 || uStyle == 5 || uStyle == 6 || uStyle == 7) {
                 // GAS & ICE GIANTS: domain-warped zonal jets, Kelvin-Helmholtz eddies & storms
                 float zonalDrift = uTime * 0.004 * cos(p.y * 5.0);
                 vec3 jetP = vec3(p.x * 2.1 + zonalDrift, p.y * 10.5, p.z * 2.1) + seedOffset;
-                float turb = fbm(jetP);
-                float shearWarp = (uSurfaceDetail >= 2) ? fbm3(jetP * 2.3 + vec3(turb * 1.8, 0.0, turb * 1.4)) : turb * 0.5;
-                float fineEddy = (uSurfaceDetail >= 3) ? snoise(jetP * 5.2 + vec3(shearWarp * 2.2)) * 0.16 : 0.0;
+                float turb = (effectiveLod >= 2) ? fbm3(jetP) : fbm2(jetP);
+                float shearWarp = (effectiveLod >= 2) ? fbm2(jetP * 2.3 + vec3(turb * 1.8, 0.0, turb * 1.4)) : turb * 0.5;
+                float fineEddy = (effectiveLod >= 3 || closeFactor > 0.25)
+                    ? snoise(jetP * 5.6 + vec3(shearWarp * 2.2)) * 0.16 * (0.65 + 0.35 * closeFactor)
+                    : 0.0;
                 float freq = (uStyle == 4) ? 24.0 : (uStyle == 5) ? 18.0 : 12.0;
                 float rawBand = 0.5 + 0.5 * sin(p.y * freq + turb * 2.8 + shearWarp * 1.6 + fineEddy);
                 float crispBand = smoothstep(0.18, 0.84, rawBand);
@@ -376,29 +434,29 @@ object ShaderSources {
                     vec3 spotCol = mix(vec3(0.84, 0.32, 0.18), vec3(0.95, 0.52, 0.30), grsCore * 0.65);
                     albedo = mix(albedo, spotCol, grs * 0.90);
                 } else if (uStyle == 7) {
-                    float cirrus = smoothstep(0.30, 0.54, fbm3(vec3(p.x * 2.2, p.y * 15.0, p.z * 2.2) + vec3(shearWarp)));
+                    float cirrus = smoothstep(0.30, 0.54, fbm2(vec3(p.x * 2.2, p.y * 15.0, p.z * 2.2) + vec3(shearWarp)));
                     albedo = mix(albedo, vec3(0.84, 0.94, 1.0), cirrus * 0.48);
                 }
             } else if (uStyle == 8) {
                 // ICE DWARF / EUROPA / PLUTO: cryogenic plains + sharp tectonic ice lineae
-                float n = fbm(p * 3.8 + seedOffset);
+                float n = fbm2(p * 3.8 + seedOffset);
                 float cracks = 1.0 - smoothstep(0.0, 0.065, abs(snoise(p * 11.5 + seedOffset)));
                 albedo = mix(uPrimaryColor, uSecondaryColor, smoothstep(0.0, 0.45, n));
                 albedo = mix(albedo, uSecondaryColor * 0.70, cracks * 0.58);
-                if (uSurfaceDetail >= 2) {
-                    bumpNdotl = dot(computeFastBumpNormal(p, p, N, seedOffset, 1.0, 0.042), L);
+                if (effectiveLod >= 2 && uCamDistRatio < 8.5) {
+                    bumpNdotl = dot(computeFastBumpNormal(p, p, N, seedOffset, 1.0, 0.042, effectiveLod), L);
                 }
             } else {
                 // PROCEDURAL EXOPLANETS (Ocean / Lava / Desert)
-                float h = fbm(p * 2.8 + seedOffset);
+                float h = (effectiveLod >= 2) ? fbm3(p * 2.8 + seedOffset) : fbm2(p * 2.8 + seedOffset);
                 if (uStyle == 9) {
                     float landBlend = smoothstep(-0.02, 0.03, h);
                     vec3 sea = mix(vec3(0.02, 0.11, 0.34), uPrimaryColor, smoothstep(-0.3, 0.02, h));
                     vec3 land = mix(vec3(0.14, 0.35, 0.22), uSecondaryColor, smoothstep(0.03, 0.45, h));
                     albedo = mix(sea, land, landBlend);
                     specular = pow(max(dot(N, H), 0.0001), 48.0) * 0.55 * (1.0 - landBlend);
-                    if (uCloudsEnabled > 0.5 && uSurfaceDetail >= 2) {
-                        cloudShadow = planetaryCloudDensity(normalize(p + vSunLocal * 0.01), uTime, uSeed, uSurfaceDetail) * 0.48;
+                    if (uCloudsEnabled > 0.5 && effectiveLod >= 2 && ndotl > -0.10) {
+                        cloudShadow = planetaryCloudDensity(normalize(p + vSunLocal * 0.01), uTime, uSeed, effectiveLod, uCamDistRatio) * 0.48;
                     }
                 } else if (uStyle == 11) {
                     float fissure = 1.0 - smoothstep(0.0, 0.10, abs(snoise(p * 6.5 + seedOffset)));
@@ -406,8 +464,8 @@ object ShaderSources {
                     nightEmissive = vec3(1.0, 0.34, 0.04) * fissure * 1.85;
                 } else {
                     albedo = mix(uSecondaryColor, uPrimaryColor, smoothstep(-0.3, 0.4, h));
-                    if (uSurfaceDetail >= 2) {
-                        bumpNdotl = dot(computeFastBumpNormal(p, p, N, seedOffset, 1.0, 0.048), L);
+                    if (effectiveLod >= 2 && uCamDistRatio < 8.5) {
+                        bumpNdotl = dot(computeFastBumpNormal(p, p, N, seedOffset, 1.0, 0.048, effectiveLod), L);
                     }
                 }
             }
@@ -459,6 +517,7 @@ object ShaderSources {
         uniform float uTime;
         uniform float uSeed;
         uniform int uSurfaceDetail;
+        uniform float uCamDistRatio;
         uniform vec3 uSunDir;
         uniform vec3 uAtmoColor;
 
@@ -469,7 +528,7 @@ object ShaderSources {
 
         void main() {
             vec3 p = normalize(vObjNormal);
-            float density = planetaryCloudDensity(p, uTime, uSeed, uSurfaceDetail);
+            float density = planetaryCloudDensity(p, uTime, uSeed, uSurfaceDetail, uCamDistRatio);
             if (density < 0.02) discard;
 
             vec3 N = normalize(vWorldNormal);
@@ -716,8 +775,8 @@ object ShaderSources {
             float shearAngle = phi + keplerOmega;
             vec3 cylCoord = vec3(cos(shearAngle) * 2.6, sin(shearAngle) * 2.6, diskR * 1.9 - uTime * 0.12);
 
-            float filament = (uSteps >= 28)
-                ? (0.55 + 0.45 * fbm3(cylCoord))
+            float filament = (uSteps >= 30)
+                ? (0.55 + 0.45 * fbm2(cylCoord))
                 : (0.55 + 0.45 * snoise(cylCoord));
             float rings = 0.72 + 0.28 * sin(diskR * 13.5 + filament * 3.8);
             float hotInner = exp(-(diskR - 2.25) * 1.15);
@@ -745,12 +804,21 @@ object ShaderSources {
             float b = dot(vFragOffsetRs, rayDir);
             if (b <= 0.0) discard;
 
+            float impactRs = length(vFragOffsetRs - rayDir * b);
+            // Guardrail: bypass geodesic loop completely on outer halo pixels outside accretion & strong-lensing zone
+            if (impactRs > uBoundFactor - 0.22) {
+                if (uHasBgTex <= 0.5) discard;
+                vec4 unlensedClip = uViewProjMatrix * vec4(rayDir * 100.0, 1.0);
+                vec2 unlensedUv = clamp((unlensedClip.xy / max(unlensedClip.w, 0.001)) * 0.5 + 0.5, vec2(0.002), vec2(0.998));
+                fragColor = vec4(texture(uBgTex, unlensedUv).rgb, 1.0);
+                return;
+            }
+
             float dToBackRs = length(vFragFromCam) / max(uRsRender, 1e-6);
             float tStart = max(-2.0 * b, -dToBackRs);
             vec3 pos = vFragOffsetRs + rayDir * tStart;
             vec3 vel = rayDir;
 
-            float impactRs = length(vFragOffsetRs - rayDir * b);
             float stepScale = 36.0 / float(max(uSteps, 12));
 
             vec3 accumCol = vec3(0.0);
@@ -931,6 +999,8 @@ object ShaderSources {
 
         uniform int uDeepStyle; // 0=Spiral, 1=Barred, 2=Elliptical, 3=Irregular, 4=Emission/Reflection Neb, 5=Planetary Neb, 6=Supernova
         uniform int uVolSteps;
+        uniform int uVolDetail; // 1=Fast 1-octave, 2=2-octave, 3=High
+        uniform float uScreenCoverage;
         uniform float uSeed;
         uniform float uArmCount;
         uniform float uHasDustRing;
@@ -949,12 +1019,14 @@ object ShaderSources {
 
             float dToExit = length(vLocalExit - vLocalCamPos);
             float tSpan = min(2.0 * b, dToExit);
-            vec3 pStart = vLocalExit - rayDir * tSpan;
-
             float stepsF = float(max(uVolSteps, 8));
             float dt = tSpan / stepsF;
+            // Subtle screen-space dither eliminates ray-march slicing even at lower full-screen step budgets
+            float dither = fract(sin(dot(gl_FragCoord.xy, vec2(12.9898, 78.233))) * 43758.5453);
+            vec3 pStart = vLocalExit - rayDir * max(tSpan - dither * dt * 0.85, 0.001);
             vec3 stepVec = rayDir * dt;
             vec3 sOff = vec3(uSeed * 0.43, uSeed * 0.91, uSeed * 0.27);
+            bool useMultiOctave = (uVolDetail >= 2) && !(uScreenCoverage > 0.72 && uVolDetail < 3);
 
             vec3 accumRgb = vec3(0.0);
             float transmittance = 1.0;
@@ -977,16 +1049,16 @@ object ShaderSources {
                     // SPIRAL / BARRED GALAXY: skip empty vertical halo outside thin disk & bulge
                     if (abs(p.y) > 0.26 && r2 > 0.14) continue;
                     float rCyl = length(p.xz);
-                    float rBulge = length(vec3(p.x, p.y * 1.9, p.z));
-                    float bulge = exp(-rBulge * 7.2) * 1.45;
+                    float rBulge = length(vec3(p.x, p.y * 1.95, p.z));
+                    float bulge = exp(-rBulge * 7.0) * 1.55;
 
-                    float diskThick = mix(0.055, 0.028, smoothstep(0.1, 0.8, rCyl));
-                    float diskEnv = exp(-abs(p.y) / diskThick) * exp(-rCyl * 1.85) * (1.0 - smoothstep(0.72, 0.98, rCyl));
+                    float diskThick = mix(0.052, 0.025, smoothstep(0.1, 0.8, rCyl));
+                    float diskEnv = exp(-abs(p.y) / diskThick) * exp(-rCyl * 1.80) * (1.0 - smoothstep(0.72, 0.98, rCyl));
 
                     float phi = atan(p.z, p.x);
-                    float twist = 3.15 * log(rCyl + 0.09);
-                    float spiralPhase = uArmCount * (phi - twist) + snoise(p * 3.2 + sOff) * 0.85;
-                    float armWave = pow(0.5 + 0.5 * cos(spiralPhase), 2.3);
+                    float twist = 3.20 * log(rCyl + 0.09);
+                    float spiralPhase = uArmCount * (phi - twist) + snoise(p * 3.1 + sOff) * 0.88;
+                    float armWave = pow(0.5 + 0.5 * cos(spiralPhase), 2.5);
 
                     float bar = 0.0;
                     if (uDeepStyle == 1) {
@@ -994,39 +1066,42 @@ object ShaderSources {
                         bar = exp(-barDist * 7.5) * 0.95;
                     }
 
-                    float clumping = 0.55 + 0.45 * fbm3(p * 5.8 + sOff);
-                    float h2Knots = smoothstep(0.64, 0.92, armWave * clumping) * smoothstep(0.18, 0.45, rCyl);
+                    float clumping = useMultiOctave
+                        ? (0.55 + 0.45 * fbm2(p * 5.8 + sOff))
+                        : (0.55 + 0.45 * snoise(p * 5.8 + sOff));
+                    float h2Knots = smoothstep(0.62, 0.90, armWave * clumping) * smoothstep(0.16, 0.44, rCyl);
 
-                    // Dark absorbing dust lanes hugging inner concave edge of spiral arms & midplane
-                    float dustLanePhase = pow(0.5 + 0.5 * cos(spiralPhase + 0.58), 3.0);
-                    float dustNoise = smoothstep(-0.15, 0.45, fbm3(p * 7.2 + sOff * 1.4));
-                    dustDens = exp(-abs(p.y) / 0.018) * (1.0 - smoothstep(0.68, 0.96, rCyl))
-                        * (dustLanePhase * 0.85 + 0.18) * dustNoise * 3.8;
+                    // High-contrast dark absorbing dust lanes along inner concave spiral shock fronts
+                    float dustLanePhase = pow(0.5 + 0.5 * cos(spiralPhase + 0.62), 3.0);
+                    float dustNoise = smoothstep(-0.22, 0.42, snoise(p * 7.4 + sOff * 1.4));
+                    dustDens = exp(-abs(p.y) / 0.017) * (1.0 - smoothstep(0.66, 0.96, rCyl))
+                        * (dustLanePhase * 0.92 + 0.16) * dustNoise * 4.4;
 
-                    emitDens = (bulge + bar + diskEnv * (0.28 + armWave * 1.15) * clumping) * 1.65;
-                    vec3 bulgeTint = vec3(1.0, 0.83, 0.58);
-                    vec3 armTint = mix(uSecondaryColor, uPrimaryColor, smoothstep(0.12, 0.72, rCyl));
-                    vec3 h2Tint = vec3(0.98, 0.36, 0.64);
-                    emitCol = mix(armTint, bulgeTint, clamp(bulge * 1.2 + bar * 0.7, 0.0, 1.0));
-                    emitCol = mix(emitCol, h2Tint, clamp(h2Knots * 0.75, 0.0, 0.75));
+                    emitDens = (bulge + bar + diskEnv * (0.24 + armWave * 1.25) * clumping) * 1.72;
+                    vec3 bulgeTint = vec3(1.0, 0.84, 0.58);
+                    vec3 youngBlue = mix(vec3(0.48, 0.72, 1.0), uPrimaryColor, 0.55);
+                    vec3 armTint = mix(uSecondaryColor, youngBlue, smoothstep(0.14, 0.68, rCyl));
+                    vec3 h2Tint = vec3(0.98, 0.32, 0.64);
+                    emitCol = mix(armTint, bulgeTint, clamp(bulge * 1.25 + bar * 0.75, 0.0, 1.0));
+                    emitCol = mix(emitCol, h2Tint, clamp(h2Knots * 0.82, 0.0, 0.82));
                 } else if (uDeepStyle == 2) {
                     // ELLIPTICAL / LENTICULAR (e.g., M87, Sombrero M104)
                     float rEll = length(vec3(p.x, p.y * 1.35, p.z));
-                    float spheroid = exp(-rEll * 4.4) * 1.35 * (1.0 - smoothstep(0.68, 0.98, rEll));
+                    float spheroid = exp(-sqrt(max(rEll, 0.0)) * 4.0) * 1.42 * (1.0 - smoothstep(0.68, 0.98, rEll));
                     emitDens = spheroid;
                     emitCol = mix(uSecondaryColor, uPrimaryColor, exp(-rEll * 3.0));
                     if (uHasDustRing > 0.5) {
                         float rCyl = length(p.xz);
                         float ringBand = exp(-pow((rCyl - 0.64) * 7.5, 2.0)) * exp(-abs(p.y) / 0.020);
-                        dustDens = ringBand * (0.65 + 0.35 * snoise(p * 9.0)) * 5.2;
+                        dustDens = ringBand * (0.65 + 0.35 * snoise(p * 9.0)) * 5.6;
                     }
                 } else if (uDeepStyle == 3) {
                     // IRREGULAR GALAXY (LMC)
                     float r = sqrt(r2);
-                    float n = fbm3(p * 3.6 + sOff);
+                    float n = useMultiOctave ? fbm2(p * 3.6 + sOff) : snoise(p * 3.6 + sOff);
                     float env = (1.0 - smoothstep(0.42, 0.95, r));
-                    emitDens = smoothstep(-0.08, 0.45, n) * env * 1.25;
-                    dustDens = smoothstep(0.28, 0.62, fbm3(p * 6.5 - sOff)) * env * 1.4;
+                    emitDens = smoothstep(-0.08, 0.45, n) * env * 1.28;
+                    dustDens = smoothstep(0.26, 0.60, snoise(p * 6.5 - sOff)) * env * 1.6;
                     emitCol = mix(uPrimaryColor, uSecondaryColor, smoothstep(0.1, 0.6, n));
                 } else if (uDeepStyle == 5) {
                     // PLANETARY NEBULA (toroidal / bipolar shell)
@@ -1052,11 +1127,13 @@ object ShaderSources {
                         snoise(p * 2.1 + sOff + vec3(4.2)),
                         snoise(p * 2.1 + sOff + vec3(8.5))
                     );
-                    float gas = fbm3(p * 2.9 + warp * 0.75 + sOff);
+                    float gas = useMultiOctave
+                        ? fbm2(p * 2.9 + warp * 0.75 + sOff)
+                        : snoise(p * 2.9 + warp * 0.75 + sOff);
                     float coreIllum = exp(-r * 2.4) * 0.85 + 0.35;
                     emitDens = smoothstep(-0.14, 0.42, gas) * env * coreIllum * 1.45;
-                    float dustPillars = smoothstep(0.20, 0.54, fbm3(p * 4.4 - warp * 0.45 + vec3(3.1)));
-                    dustDens = dustPillars * env * 2.4;
+                    float dustPillars = smoothstep(0.18, 0.54, snoise(p * 4.6 - warp * 0.45 + vec3(3.1)));
+                    dustDens = dustPillars * env * 2.6;
                     emitCol = mix(uSecondaryColor, uPrimaryColor, smoothstep(-0.1, 0.45, gas));
                 }
 
@@ -1084,6 +1161,7 @@ object ShaderSources {
         uniform mat4 uViewProjMatrix;
         uniform vec3 uCamRelativePos;
         uniform float uPointScale;
+        uniform float uMaxPointPx;
 
         out vec3 vColor;
         out float vKind;
@@ -1096,7 +1174,7 @@ object ShaderSources {
             vec4 clip = uViewProjMatrix * vec4(camPos, 1.0);
             gl_Position = clip;
             float dist = max(length(camPos), 0.1);
-            gl_PointSize = clamp((aSize * uPointScale) / dist, 1.8, 96.0);
+            gl_PointSize = clamp((aSize * uPointScale) / dist, 1.6, max(uMaxPointPx, 4.0));
         }
     """
 
@@ -1113,16 +1191,16 @@ object ShaderSources {
             if (d2 > 1.0) discard;
 
             if (vKind > 0.5 && vKind < 1.5) {
-                // Crisp resolved cluster star or H-II emission knot
-                float core = exp(-d2 * 9.0);
-                float halo = exp(-d2 * 2.4) * 0.35;
-                vec3 col = mix(vColor, vec3(1.0), core * 0.52);
+                // Crisp resolved cluster star or compact H-II emission knot
+                float core = exp(-d2 * 10.5);
+                float halo = exp(-d2 * 2.8) * 0.30;
+                vec3 col = mix(vColor, vec3(1.0), core * 0.55);
                 float intensity = (core + halo) * uAlpha;
                 fragColor = vec4(col * intensity, clamp(intensity, 0.0, 1.0));
             } else {
                 // Feathered organic volumetric puff
-                float puff = exp(-d2 * 2.4) * (0.76 + 0.24 * cos(c.x * 7.0 + c.y * 5.0));
-                fragColor = vec4(vColor * puff * 0.55, puff * uAlpha * 0.55);
+                float puff = exp(-d2 * 2.6) * (0.76 + 0.24 * cos(c.x * 7.0 + c.y * 5.0));
+                fragColor = vec4(vColor * puff * 0.45, puff * uAlpha * 0.45);
             }
         }
     """

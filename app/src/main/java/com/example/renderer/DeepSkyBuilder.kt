@@ -45,6 +45,18 @@ class ParticleCloudMesh(val vertexCount: Int, private val data: FloatArray) {
         GLES30.glDrawArrays(GLES30.GL_POINTS, 0, vertexCount)
         GLES30.glBindVertexArray(0)
     }
+
+    fun draw(maxVertices: Int) {
+        val count = maxVertices.coerceIn(0, vertexCount)
+        if (count == 0) return
+        if (!uploaded) {
+            draw()
+            return
+        }
+        GLES30.glBindVertexArray(vao[0])
+        GLES30.glDrawArrays(GLES30.GL_POINTS, 0, count)
+        GLES30.glBindVertexArray(0)
+    }
 }
 
 object DeepSkyCloudFactory {
@@ -80,40 +92,48 @@ object DeepSkyCloudFactory {
 
             when (style) {
                 VisualStyle.GALAXY_SPIRAL, VisualStyle.GALAXY_BARRED -> {
-                    val isBulge = i < particleCount * 0.24
+                    val isBulge = i < particleCount * 0.22
                     if (isBulge) {
-                        val rad = rng.nextFloat().let { it * it } * 0.26f
+                        val rad = rng.nextFloat().let { it * it } * 0.24f
                         val theta = rng.nextFloat() * (2.0 * PI).toFloat()
                         val phi = acos(2f * rng.nextFloat() - 1f)
                         x = rad * sin(phi) * cos(theta)
-                        y = rad * cos(phi) * 0.45f
+                        y = rad * cos(phi) * 0.42f
                         z = rad * sin(phi) * sin(theta)
-                        r = 1.0f; g = 0.87f; b = 0.65f
-                        kind = if (rng.nextFloat() < 0.55f) 1f else 0f
-                        size = if (kind > 0.5f) 1.6f + rng.nextFloat() * 1.8f else 3.2f + rng.nextFloat() * 2.8f
+                        r = 1.0f; g = 0.87f; b = 0.64f
+                        kind = if (rng.nextFloat() < 0.72f) 1f else 0f
+                        val mag = rng.nextFloat().let { it * it }
+                        size = if (kind > 0.5f) 1.2f + mag * 2.1f else 2.2f + rng.nextFloat() * 1.8f
                     } else {
                         val armCount = 2 + (kotlin.math.abs(seed % 3)).toInt()
                         val arm = i % armCount
                         val t = 0.10f + rng.nextFloat() * 0.88f
                         val barOffset = if (style == VisualStyle.GALAXY_BARRED && t < 0.30f) 0.16f else 0f
                         val angle = arm * (2.0 * PI / armCount).toFloat() + ln(t + 0.10f) * 3.15f + barOffset
-                        val spread = (0.035f + t * 0.12f) * (rng.nextFloat() - 0.5f) * 2f
-                        val thick = (0.05f * (1.0f - t * 0.70f)) * (rng.nextFloat() - 0.5f)
+                        val spread = (0.028f + t * 0.10f) * (rng.nextFloat() - 0.5f) * 2f
+                        val thick = (0.042f * (1.0f - t * 0.72f)) * (rng.nextFloat() - 0.5f)
                         x = (t * cos(angle) + spread)
                         y = thick
                         z = (t * sin(angle) + spread)
-                        val pinkKnot = rng.nextFloat() < 0.18f
-                        if (pinkKnot) {
-                            r = 0.98f; g = 0.42f; b = 0.72f
+                        val roll = rng.nextFloat()
+                        if (roll < 0.16f) {
+                            // Compact magenta/pink H-II star-forming emission knot
+                            r = 0.98f; g = 0.34f; b = 0.66f
                             kind = 1f
-                            size = 2.4f + rng.nextFloat() * 2.4f
+                            size = 1.6f + rng.nextFloat() * 2.0f
+                        } else if (roll < 0.38f && t > 0.32f) {
+                            // Subtle blue young OB star association along spiral arms
+                            r = 0.56f; g = 0.78f; b = 1.0f
+                            kind = 1f
+                            size = 1.3f + rng.nextFloat() * 1.9f
                         } else {
                             val blend = t
                             r = c2[0] * (1f - blend) + c1[0] * blend
                             g = c2[1] * (1f - blend) + c1[1] * blend
                             b = c2[2] * (1f - blend) + c1[2] * blend
-                            kind = if (rng.nextFloat() < 0.45f) 1f else 0f
-                            size = if (kind > 0.5f) 1.4f + rng.nextFloat() * 1.8f else 2.6f + rng.nextFloat() * 2.6f
+                            kind = if (rng.nextFloat() < 0.78f) 1f else 0f
+                            val mag = rng.nextFloat().let { it * it }
+                            size = if (kind > 0.5f) 1.1f + mag * 2.0f else 1.8f + rng.nextFloat() * 1.8f
                         }
                     }
                 }
@@ -125,8 +145,8 @@ object DeepSkyCloudFactory {
                     y = u * cos(phi) * 0.72f
                     z = u * sin(phi) * sin(theta)
                     r = c1[0]; g = c1[1]; b = c1[2]
-                    kind = if (rng.nextFloat() < 0.45f) 1f else 0f
-                    size = if (kind > 0.5f) 1.5f + (1f - u) * 1.8f else 2.8f + (1f - u) * 3.2f
+                    kind = if (rng.nextFloat() < 0.72f) 1f else 0f
+                    size = if (kind > 0.5f) 1.2f + (1f - u) * 1.8f else 2.2f + (1f - u) * 2.0f
                 }
                 VisualStyle.GALAXY_IRREGULAR -> {
                     val clump = i % 5
@@ -136,12 +156,19 @@ object DeepSkyCloudFactory {
                     x = cx + (rng.nextFloat() - 0.5f) * 0.55f
                     y = cy + (rng.nextFloat() - 0.5f) * 0.35f
                     z = cz + (rng.nextFloat() - 0.5f) * 0.55f
-                    val blend = rng.nextFloat()
-                    r = c1[0] * blend + c2[0] * (1f - blend)
-                    g = c1[1] * blend + c2[1] * (1f - blend)
-                    b = c1[2] * blend + c2[2] * (1f - blend)
-                    kind = if (rng.nextFloat() < 0.40f) 1f else 0f
-                    size = 2.0f + rng.nextFloat() * 2.8f
+                    val roll = rng.nextFloat()
+                    if (roll < 0.15f) {
+                        r = 0.98f; g = 0.36f; b = 0.68f
+                        kind = 1f
+                        size = 1.6f + rng.nextFloat() * 1.9f
+                    } else {
+                        val blend = rng.nextFloat()
+                        r = c1[0] * blend + c2[0] * (1f - blend)
+                        g = c1[1] * blend + c2[1] * (1f - blend)
+                        b = c1[2] * blend + c2[2] * (1f - blend)
+                        kind = if (rng.nextFloat() < 0.65f) 1f else 0f
+                        size = 1.4f + rng.nextFloat() * 2.1f
+                    }
                 }
                 VisualStyle.NEBULA_PLANETARY -> {
                     val theta = rng.nextFloat() * (2.0 * PI).toFloat()
