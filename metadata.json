@@ -1,0 +1,6 @@
+{
+  "name": "Astralis",
+  "description": "Real-time 3D universe explorer with camera-relative double-precision coordinates, procedural atmospheres, real astronomical catalogs, black holes, nebulae, galaxies, and cosmic-scale navigation.",
+  "requestFramePermissions": [],
+  "majorCapabilities": ["MAJOR_CAPABILITY_SERVER_SIDE_GEMINI_API"]
+}

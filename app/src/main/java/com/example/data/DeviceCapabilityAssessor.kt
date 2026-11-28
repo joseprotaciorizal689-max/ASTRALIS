@@ -1,0 +1,124 @@
+package com.example.data
+
+import android.app.ActivityManager
+import android.content.Context
+import android.os.Build
+
+enum class QualityPreset(val label: String) {
+    AUTO("Auto (Recommended)"),
+    LOW("Low"),
+    MEDIUM("Medium"),
+    HIGH("High"),
+    ULTRA("Ultra"),
+    CUSTOM("Custom")
+}
+
+data class DeviceHardwareProfile(
+    val totalRamMb: Long,
+    val cpuCores: Int,
+    val isLowRamDevice: Boolean,
+    val recommendedPreset: QualityPreset,
+    val gpuRenderer: String = "OpenGL ES 3.0",
+    val summary: String
+)
+
+data class GraphicsSettings(
+    val preset: QualityPreset = QualityPreset.AUTO,
+    val resolutionScale: Float = 0.85f,
+    val starCountLimit: Int = 3500,
+    val atmosphereQuality: Int = 2, // 0=Off, 1=Simple, 2=Rayleigh+Mie
+    val cloudLayerEnabled: Boolean = true,
+    val hdrBloomEnabled: Boolean = true,
+    val volumetricNebulaDetail: Int = 2, // 1=Low, 2=Medium, 3=High
+    val blackHoleLensingQuality: Int = 2, // 1=Fast, 2=Relativistic Doppler
+    val targetFps: Int = 60,
+    val adaptiveQualityEnabled: Boolean = true
+) {
+    companion object {
+        fun forPreset(preset: QualityPreset, deviceRecommended: QualityPreset): GraphicsSettings {
+            val effective = if (preset == QualityPreset.AUTO) deviceRecommended else preset
+            return when (effective) {
+                QualityPreset.LOW -> GraphicsSettings(
+                    preset = preset,
+                    resolutionScale = 0.65f,
+                    starCountLimit = 1500,
+                    atmosphereQuality = 1,
+                    cloudLayerEnabled = false,
+                    hdrBloomEnabled = false,
+                    volumetricNebulaDetail = 1,
+                    blackHoleLensingQuality = 1,
+                    targetFps = 30
+                )
+                QualityPreset.MEDIUM -> GraphicsSettings(
+                    preset = preset,
+                    resolutionScale = 0.80f,
+                    starCountLimit = 2800,
+                    atmosphereQuality = 2,
+                    cloudLayerEnabled = true,
+                    hdrBloomEnabled = true,
+                    volumetricNebulaDetail = 2,
+                    blackHoleLensingQuality = 1,
+                    targetFps = 60
+                )
+                QualityPreset.HIGH -> GraphicsSettings(
+                    preset = preset,
+                    resolutionScale = 1.0f,
+                    starCountLimit = 4500,
+                    atmosphereQuality = 2,
+                    cloudLayerEnabled = true,
+                    hdrBloomEnabled = true,
+                    volumetricNebulaDetail = 2,
+                    blackHoleLensingQuality = 2,
+                    targetFps = 60
+                )
+                QualityPreset.ULTRA -> GraphicsSettings(
+                    preset = preset,
+                    resolutionScale = 1.0f,
+                    starCountLimit = 6000,
+                    atmosphereQuality = 2,
+                    cloudLayerEnabled = true,
+                    hdrBloomEnabled = true,
+                    volumetricNebulaDetail = 3,
+                    blackHoleLensingQuality = 2,
+                    targetFps = 90
+                )
+                QualityPreset.AUTO, QualityPreset.CUSTOM -> forPreset(QualityPreset.HIGH, deviceRecommended)
+            }
+        }
+    }
+}
+
+object DeviceCapabilityAssessor {
+    fun assess(context: Context, gpuRenderer: String = "Detecting GPU..."): DeviceHardwareProfile {
+        val am = context.getSystemService(Context.ACTIVITY_SERVICE) as ActivityManager
+        val memInfo = ActivityManager.MemoryInfo()
+        am.getMemoryInfo(memInfo)
+        val totalRamMb = memInfo.totalMem / (1024L * 1024L)
+        val cpuCores = Runtime.getRuntime().availableProcessors().coerceAtLeast(1)
+        val isLowRam = am.isLowRamDevice
+
+        val lowerGpu = gpuRenderer.lowercase()
+        val isSoftwareOrEmulator = lowerGpu.contains("swiftshader") ||
+            lowerGpu.contains("llvmpipe") ||
+            lowerGpu.contains("emulator") ||
+            Build.FINGERPRINT.contains("generic")
+
+        val recommended = when {
+            isLowRam || totalRamMb < 3200 -> QualityPreset.LOW
+            isSoftwareOrEmulator -> QualityPreset.MEDIUM
+            totalRamMb >= 7500 && cpuCores >= 8 -> QualityPreset.HIGH
+            totalRamMb >= 4500 && cpuCores >= 6 -> QualityPreset.MEDIUM
+            else -> QualityPreset.LOW
+        }
+
+        val summary = "${totalRamMb / 1024.0} GB RAM · $cpuCores Cores · Recommended: ${recommended.label}"
+        return DeviceHardwareProfile(
+            totalRamMb = totalRamMb,
+            cpuCores = cpuCores,
+            isLowRamDevice = isLowRam,
+            recommendedPreset = recommended,
+            gpuRenderer = gpuRenderer,
+            summary = summary
+        )
+    }
+}

@@ -1,0 +1,924 @@
+package com.example.renderer
+
+import android.graphics.Bitmap
+import android.opengl.GLES30
+import android.opengl.GLSurfaceView
+import android.opengl.Matrix
+import com.example.core.astronomy.AstronomicalObject
+import com.example.core.astronomy.DeepSpaceCatalog
+import com.example.core.astronomy.ObjectType
+import com.example.core.astronomy.OrbitalMechanics
+import com.example.core.astronomy.ProceduralUniverseGenerator
+import com.example.core.astronomy.VisualStyle
+import com.example.core.math.CosmicConstants
+import com.example.core.math.CosmicCoord
+import com.example.core.math.CosmicFormatter
+import com.example.core.math.Vec3d
+import com.example.data.GraphicsSettings
+import com.example.data.OverlaySettings
+import com.example.simulation.FastTravelController
+import com.example.simulation.FastTravelState
+import com.example.simulation.SimulationClock
+import com.example.simulation.UniverseCamera
+import java.nio.ByteBuffer
+import java.nio.ByteOrder
+import java.nio.FloatBuffer
+import java.util.concurrent.ConcurrentHashMap
+import javax.microedition.khronos.egl.EGLConfig
+import javax.microedition.khronos.opengles.GL10
+import kotlin.math.PI
+import kotlin.math.abs
+import kotlin.math.cos
+import kotlin.math.log10
+import kotlin.math.max
+import kotlin.math.min
+import kotlin.math.sin
+import kotlin.math.sqrt
+
+data class ScreenMarker(
+    val objectId: String,
+    val name: String,
+    val type: ObjectType,
+    val screenXNorm: Float, // 0..1
+    val screenYNorm: Float, // 0..1
+    val distanceText: String,
+    val isSelected: Boolean,
+    val isProcedural: Boolean
+)
+
+data class ConstellationLabel(
+    val name: String,
+    val screenXNorm: Float,
+    val screenYNorm: Float
+)
+
+data class FrameTelemetry(
+    val fps: Int = 60,
+    val j2000Days: Double = 0.0,
+    val cameraCoord: CosmicCoord = CosmicCoord.ORIGIN,
+    val speedKmPerSec: Double = 0.0,
+    val scaleLabel: String = "",
+    val focusDistanceText: String = "",
+    val nearestObjectId: String = "sol_earth",
+    val fastTravelState: FastTravelState = FastTravelState(),
+    val markers: List<ScreenMarker> = emptyList(),
+    val constellationLabels: List<ConstellationLabel> = emptyList(),
+    val gpuRendererName: String = ""
+)
+
+class UniverseRenderer(
+    val camera: UniverseCamera,
+    val clock: SimulationClock,
+    val fastTravel: FastTravelController,
+    private val onTelemetry: (FrameTelemetry) -> Unit,
+    private val onGpuDetected: (String) -> Unit
+) : GLSurfaceView.Renderer {
+
+    @Volatile
+    var catalogObjects: List<AstronomicalObject> = emptyList()
+
+    @Volatile
+    var objectLookup: Map<String, AstronomicalObject> = emptyMap()
+
+    @Volatile
+    var proceduralStars: List<AstronomicalObject> = emptyList()
+
+    @Volatile
+    var selectedObjectId: String = "sol_earth"
+
+    @Volatile
+    var graphicsSettings: GraphicsSettings = GraphicsSettings()
+
+    @Volatile
+    var overlaySettings: OverlaySettings = OverlaySettings()
+
+    @Volatile
+    private var screenshotCallback: ((Bitmap) -> Unit)? = null
+
+    private var viewportW = 1
+    private var viewportH = 1
+    private var gpuRendererName = "OpenGL ES 3.0"
+
+    // Shader programs
+    private lateinit var planetProg: GlProgram
+    private lateinit var atmoProg: GlProgram
+    private lateinit var ringProg: GlProgram
+    private lateinit var bhProg: GlProgram
+    private lateinit var starProg: GlProgram
+    private lateinit var galaxyProg: GlProgram
+    private lateinit var lineProg: GlProgram
+
+    // Meshes
+    private lateinit var sphereMesh: SphereMesh
+    private lateinit var ringMesh: RingMesh
+    private lateinit var quadMesh: QuadMesh
+    private lateinit var lineBatch: DynamicLineBatch
+
+    // Background sky starfield VBO
+    private val skyStars = ProceduralUniverseGenerator.generateProceduralSkyStars(count = 6000)
+    private var starVao = 0
+    private var starVbo = 0
+    private var skyStarFloats = FloatArray(0)
+    private var starBuffer: FloatBuffer? = null
+
+    // Deep-sky particle clouds keyed by object ID
+    private val deepSkyMeshes = ConcurrentHashMap<String, ParticleCloudMesh>()
+
+    // Reusable matrices & buffers (zero per-frame heap churn)
+    private val projMatrix = FloatArray(16)
+    private val viewMatrix = FloatArray(16)
+    private val vpMatrix = FloatArray(16)
+    private val modelMatrix = FloatArray(16)
+    private val orbitScratch = FloatArray(100 * 3)
+    private val gridScratch = FloatArray(4096 * 3)
+    private val resolvedWorldCoords = HashMap<String, CosmicCoord>(256)
+
+    private var lastFrameNs = System.nanoTime()
+    private var fpsAccumulator = 0f
+    private var fpsFrames = 0
+    private var currentFps = 60
+    private var telemetryTimer = 0f
+    private var simTimeAccum = 0f
+
+    fun updateCatalog(objects: List<AstronomicalObject>) {
+        catalogObjects = objects
+        objectLookup = objects.associateBy { it.id }
+    }
+
+    fun requestScreenshot(callback: (Bitmap) -> Unit) {
+        screenshotCallback = callback
+    }
+
+    fun findObjectAtScreenPos(normX: Float, normY: Float, markers: List<ScreenMarker>): ScreenMarker? {
+        var best: ScreenMarker? = null
+        var bestDist = 0.075f // generous touch radius
+        for (m in markers) {
+            val dx = m.screenXNorm - normX
+            val dy = m.screenYNorm - normY
+            val d = sqrt(dx * dx + dy * dy)
+            if (d < bestDist) {
+                bestDist = d
+                best = m
+            }
+        }
+        return best
+    }
+
+    override fun onSurfaceCreated(gl: GL10?, config: EGLConfig?) {
+        GLES30.glClearColor(0.008f, 0.012f, 0.025f, 1.0f)
+        GLES30.glEnable(GLES30.GL_DEPTH_TEST)
+        GLES30.glDepthFunc(GLES30.GL_LEQUAL)
+        GLES30.glEnable(GLES30.GL_CULL_FACE)
+
+        val rendererStr = GLES30.glGetString(GLES30.GL_RENDERER) ?: "OpenGL ES 3.0"
+        gpuRendererName = rendererStr
+        onGpuDetected(rendererStr)
+
+        planetProg = GlProgram(ShaderSources.PLANET_VERT, ShaderSources.PLANET_FRAG)
+        atmoProg = GlProgram(ShaderSources.ATMO_VERT, ShaderSources.ATMO_FRAG)
+        ringProg = GlProgram(ShaderSources.RING_VERT, ShaderSources.RING_FRAG)
+        bhProg = GlProgram(ShaderSources.BLACKHOLE_VERT, ShaderSources.BLACKHOLE_FRAG)
+        starProg = GlProgram(ShaderSources.STAR_VERT, ShaderSources.STAR_FRAG)
+        galaxyProg = GlProgram(ShaderSources.GALAXY_VERT, ShaderSources.GALAXY_FRAG)
+        lineProg = GlProgram(ShaderSources.LINE_VERT, ShaderSources.LINE_FRAG)
+
+        sphereMesh = SphereMesh(stacks = 44, slices = 60)
+        ringMesh = RingMesh()
+        quadMesh = QuadMesh()
+        lineBatch = DynamicLineBatch(maxVertices = 8192)
+
+        val vaos = IntArray(1)
+        val vbos = IntArray(1)
+        GLES30.glGenVertexArrays(1, vaos, 0)
+        GLES30.glGenBuffers(1, vbos, 0)
+        starVao = vaos[0]
+        starVbo = vbos[0]
+
+        val maxStars = skyStars.size + 256
+        skyStarFloats = FloatArray(maxStars * 7)
+        starBuffer = ByteBuffer.allocateDirect(skyStarFloats.size * 4)
+            .order(ByteOrder.nativeOrder())
+            .asFloatBuffer()
+    }
+
+    override fun onSurfaceChanged(gl: GL10?, width: Int, height: Int) {
+        viewportW = max(1, width)
+        viewportH = max(1, height)
+        GLES30.glViewport(0, 0, viewportW, viewportH)
+    }
+
+    override fun onDrawFrame(gl: GL10?) {
+        val nowNs = System.nanoTime()
+        val dt = ((nowNs - lastFrameNs) / 1_000_000_000.0).coerceIn(0.001, 0.05)
+        lastFrameNs = nowNs
+
+        simTimeAccum += dt.toFloat()
+        fpsAccumulator += dt.toFloat()
+        fpsFrames++
+        if (fpsAccumulator >= 0.5f) {
+            currentFps = (fpsFrames / fpsAccumulator).toInt().coerceIn(1, 240)
+            fpsAccumulator = 0f
+            fpsFrames = 0
+        }
+
+        // Advance simulation clock
+        clock.step(dt)
+        val j2000 = clock.j2000Days
+
+        // Resolve live Keplerian world coordinates for catalog objects
+        val lookup = objectLookup
+        val allActive = catalogObjects + proceduralStars
+        resolvedWorldCoords.clear()
+        for (obj in allActive) {
+            resolvedWorldCoords[obj.id] = OrbitalMechanics.resolveWorldCoord(obj, lookup, j2000)
+        }
+
+        // Determine nearest body & focused body for adaptive speed and depth normalization
+        var nearestObj: AstronomicalObject? = null
+        var nearestSurfaceDistKm = Double.MAX_VALUE
+        for (obj in allActive) {
+            val wCoord = resolvedWorldCoords[obj.id] ?: continue
+            val dKm = camera.coord.distanceKmTo(wCoord) - obj.radiusKm
+            if (dKm < nearestSurfaceDistKm) {
+                nearestSurfaceDistKm = dKm
+                nearestObj = obj
+            }
+        }
+        val safeNearestSurfaceKm = max(nearestSurfaceDistKm, 0.05)
+
+        // Update Fast Travel or Camera
+        var ftState = FastTravelState()
+        if (fastTravel.isActive) {
+            val destId = fastTravel.targetObject?.id
+            val destCoord = (destId?.let { resolvedWorldCoords[it] }) ?: fastTravel.targetObject?.baseCoord ?: CosmicCoord.ORIGIN
+            ftState = fastTravel.update(dt, camera, destCoord)
+        } else {
+            val focusObj = lookup[camera.focusObjectId] ?: lookup[selectedObjectId]
+            val focusCoord = focusObj?.let { resolvedWorldCoords[it.id] ?: it.baseCoord }
+            camera.update(dt, focusObj, focusCoord, safeNearestSurfaceKm)
+        }
+
+        // Render setup
+        val aspect = viewportW.toFloat() / viewportH.toFloat()
+        GLES30.glViewport(0, 0, viewportW, viewportH)
+        GLES30.glClear(GLES30.GL_COLOR_BUFFER_BIT or GLES30.GL_DEPTH_BUFFER_BIT)
+
+        camera.orientation.toViewRotationMatrix(viewMatrix)
+
+        // ============================================================
+        // PASS 1: DEEP SKY, STARS, NEBULAE, GALAXIES & SCIENTIFIC GRIDS
+        // ============================================================
+        Matrix.perspectiveM(projMatrix, 0, 54f, aspect, 0.1f, 6000f)
+        Matrix.multiplyMM(vpMatrix, 0, projMatrix, 0, viewMatrix, 0)
+
+        GLES30.glDisable(GLES30.GL_DEPTH_TEST)
+        GLES30.glDisable(GLES30.GL_CULL_FACE)
+        GLES30.glEnable(GLES30.GL_BLEND)
+        GLES30.glBlendFunc(GLES30.GL_SRC_ALPHA, GLES30.GL_ONE) // additive glow for sky
+
+        drawSkyStarsAndCatalogStars(allActive)
+        drawScientificSkyOverlays(resolvedWorldCoords)
+        drawDeepSkyVolumes(allActive, resolvedWorldCoords)
+
+        // ============================================================
+        // PASS 2: LOCAL SOLID BODIES (PLANETS, MOONS, STARS, BLACK HOLES)
+        // ============================================================
+        GLES30.glClear(GLES30.GL_DEPTH_BUFFER_BIT)
+        GLES30.glEnable(GLES30.GL_DEPTH_TEST)
+        GLES30.glEnable(GLES30.GL_CULL_FACE)
+        GLES30.glBlendFunc(GLES30.GL_SRC_ALPHA, GLES30.GL_ONE_MINUS_SRC_ALPHA)
+
+        // Adaptive unit scale anchored to camera altitude so close surfaces have crystal depth precision
+        val unitKm = max(safeNearestSurfaceKm * 0.04, 0.5)
+        Matrix.perspectiveM(projMatrix, 0, 54f, aspect, 0.02f, 32000f)
+        Matrix.multiplyMM(vpMatrix, 0, projMatrix, 0, viewMatrix, 0)
+
+        // Draw orbit paths before solid bodies
+        if (overlaySettings.showOrbitPaths) {
+            drawOrbitLines(allActive, lookup, resolvedWorldCoords, unitKm)
+        }
+
+        // Collect local/visible solid bodies and sort back-to-front
+        val sunCoord = resolvedWorldCoords["sol_sun"] ?: CosmicCoord.ORIGIN
+        val solidCandidates = ArrayList<Pair<AstronomicalObject, Double>>(64)
+        for (obj in allActive) {
+            if (isDeepSkyVolume(obj.type)) continue
+            val wCoord = resolvedWorldCoords[obj.id] ?: continue
+            val distKm = camera.coord.distanceKmTo(wCoord)
+            // Render stars in Pass 2 only when within ~40,000 AU (~0.63 ly) so they become 3D plasma spheres
+            if (obj.type == ObjectType.STAR && distKm > CosmicConstants.KM_PER_AU * 40_000.0) continue
+            // Black holes can be approached closely too
+            if (obj.type == ObjectType.BLACK_HOLE && distKm > obj.radiusKm * 5000.0) continue
+            // Exoplanets / Moons: cull only if extremely tiny far outside parent system
+            if ((obj.type == ObjectType.MOON || obj.type == ObjectType.ASTEROID || obj.type == ObjectType.COMET) &&
+                distKm > obj.radiusKm * 45_000.0 && obj.id != selectedObjectId
+            ) continue
+            solidCandidates.add(obj to distKm)
+        }
+        solidCandidates.sortByDescending { it.second }
+
+        for ((obj, distKm) in solidCandidates) {
+            val wCoord = resolvedWorldCoords[obj.id] ?: continue
+            val deltaKm = wCoord.deltaKmFrom(camera.coord)
+            val rawDistUnits = deltaKm.length() / unitKm
+            val rawRadiusUnits = obj.radiusKm / unitKm
+
+            // Angular-size-preserving clamping beyond 10,000 render units prevents far-plane clipping
+            val clampLimit = 10_000.0
+            val renderDist = if (rawDistUnits > clampLimit) {
+                clampLimit + log10(rawDistUnits / clampLimit) * 400.0
+            } else {
+                rawDistUnits
+            }
+            val scaleAdjust = if (rawDistUnits > 1e-6) renderDist / rawDistUnits else 1.0
+            val dir = if (deltaKm.lengthSquared() > 1e-9) deltaKm.normalized() else Vec3d.UNIT_Z
+            val camRelX = (dir.x * renderDist).toFloat()
+            val camRelY = (dir.y * renderDist).toFloat()
+            val camRelZ = (dir.z * renderDist).toFloat()
+            val renderRadius = (rawRadiusUnits * scaleAdjust).toFloat().coerceAtLeast(0.004f)
+
+            val lightSourceCoord = if (obj.id == "sol_sun") wCoord else {
+                val p = obj.parentId?.let { lookup[it] }
+                if (p != null && p.type == ObjectType.STAR) resolvedWorldCoords[p.id] ?: sunCoord else sunCoord
+            }
+            val sunDirVec = lightSourceCoord.deltaKmFrom(wCoord).let {
+                if (it.lengthSquared() > 1e-6) it.normalized() else Vec3d(0.7, 0.3, 0.6).normalized()
+            }
+
+            if (obj.type == ObjectType.BLACK_HOLE) {
+                drawBlackHole(obj, camRelX, camRelY, camRelZ, renderRadius)
+            } else {
+                drawPlanetOrStar(obj, camRelX, camRelY, camRelZ, renderRadius, sunDirVec, distKm, j2000)
+            }
+        }
+
+        // Compute projected screen markers & emit HUD telemetry at ~20 Hz
+        telemetryTimer += dt.toFloat()
+        if (telemetryTimer >= 0.05f) {
+            telemetryTimer = 0f
+            val markers = computeScreenMarkers(allActive, resolvedWorldCoords)
+            val constLabels = if (overlaySettings.showConstellationLabels) {
+                computeConstellationLabels(resolvedWorldCoords)
+            } else emptyList()
+
+            val focusObj = lookup[selectedObjectId] ?: lookup[camera.focusObjectId] ?: nearestObj
+            val focusCoord = focusObj?.let { resolvedWorldCoords[it.id] ?: it.baseCoord } ?: CosmicCoord.ORIGIN
+            val focusDistKm = (camera.coord.distanceKmTo(focusCoord) - (focusObj?.radiusKm ?: 0.0)).coerceAtLeast(0.0)
+
+            onTelemetry(
+                FrameTelemetry(
+                    fps = currentFps,
+                    j2000Days = j2000,
+                    cameraCoord = camera.coord,
+                    speedKmPerSec = camera.currentVelocityKmPerSec.length(),
+                    scaleLabel = CosmicFormatter.formatScaleLabel(max(focusDistKm, safeNearestSurfaceKm)),
+                    focusDistanceText = CosmicFormatter.formatDistanceKm(focusDistKm),
+                    nearestObjectId = nearestObj?.id ?: "sol_earth",
+                    fastTravelState = ftState,
+                    markers = markers,
+                    constellationLabels = constLabels,
+                    gpuRendererName = gpuRendererName
+                )
+            )
+        }
+
+        // Handle screenshot request if pending
+        screenshotCallback?.let { cb ->
+            screenshotCallback = null
+            val bmp = captureFramebuffer()
+            cb(bmp)
+        }
+    }
+
+    private fun isDeepSkyVolume(type: ObjectType): Boolean =
+        type == ObjectType.NEBULA ||
+            type == ObjectType.STAR_CLUSTER ||
+            type == ObjectType.GALAXY ||
+            type == ObjectType.GALAXY_CLUSTER ||
+            type == ObjectType.COSMIC_STRUCTURE
+
+    private fun drawSkyStarsAndCatalogStars(allActive: List<AstronomicalObject>) {
+        val gfx = graphicsSettings
+        val skyLimit = min(skyStars.size, gfx.starCountLimit)
+        var ptr = 0
+        var count = 0
+
+        // 1. Procedural all-sky / Milky Way band stars
+        val camPc = camera.coord.sectorPc
+        for (i in 0 until skyLimit) {
+            val st = skyStars[i]
+            val starCoord = CosmicCoord.fromEquatorialPc(st.raDeg, st.decDeg, st.distPc)
+            val deltaPc = starCoord.deltaPcFrom(camPc.let { CosmicCoord(it) })
+            val len = deltaPc.length().coerceAtLeast(1e-6)
+            val dir = deltaPc / len
+            val skyR = 1400f
+            val rgb = CosmicFormatter.kelvinToRgb(st.tempK)
+            val magFactor = (7.2f - st.magnitude).coerceIn(0.6f, 4.8f)
+
+            skyStarFloats[ptr++] = (dir.x * skyR).toFloat()
+            skyStarFloats[ptr++] = (dir.y * skyR).toFloat()
+            skyStarFloats[ptr++] = (dir.z * skyR).toFloat()
+            skyStarFloats[ptr++] = rgb[0]
+            skyStarFloats[ptr++] = rgb[1]
+            skyStarFloats[ptr++] = rgb[2]
+            skyStarFloats[ptr++] = magFactor
+            count++
+        }
+
+        // 2. Real catalog stars + active nearby procedural stars
+        for (obj in allActive) {
+            if (obj.type != ObjectType.STAR && obj.type != ObjectType.NEUTRON_STAR) continue
+            val wCoord = resolvedWorldCoords[obj.id] ?: continue
+            val deltaPc = wCoord.deltaPcFrom(camera.coord)
+            val distPc = deltaPc.length()
+            if (distPc * CosmicConstants.KM_PER_PC < CosmicConstants.KM_PER_AU * 35_000.0) continue
+
+            val dir = deltaPc.normalized()
+            val skyR = 1350f
+            val rgb = CosmicFormatter.kelvinToRgb(obj.meanTempK ?: 5700.0)
+            val appMag = (obj.apparentMagnitude ?: 4.0).toFloat()
+            val magSize = (6.8f - appMag * 0.7f).coerceIn(2.0f, 7.5f)
+
+            if (ptr + 7 > skyStarFloats.size) break
+            skyStarFloats[ptr++] = (dir.x * skyR).toFloat()
+            skyStarFloats[ptr++] = (dir.y * skyR).toFloat()
+            skyStarFloats[ptr++] = (dir.z * skyR).toFloat()
+            skyStarFloats[ptr++] = rgb[0]
+            skyStarFloats[ptr++] = rgb[1]
+            skyStarFloats[ptr++] = rgb[2]
+            skyStarFloats[ptr++] = magSize
+            count++
+        }
+
+        val buf = starBuffer ?: return
+        buf.clear()
+        buf.put(skyStarFloats, 0, count * 7)
+        buf.position(0)
+
+        starProg.use()
+        GLES30.glUniformMatrix4fv(starProg.uniform("uViewProjMatrix"), 1, false, vpMatrix, 0)
+        GLES30.glUniform1f(starProg.uniform("uPixelScale"), (viewportH / 720f).coerceIn(1.0f, 3.2f) * 1.4f)
+        GLES30.glUniform1f(starProg.uniform("uBloomEnabled"), if (gfx.hdrBloomEnabled) 1f else 0f)
+
+        GLES30.glBindVertexArray(starVao)
+        GLES30.glBindBuffer(GLES30.GL_ARRAY_BUFFER, starVbo)
+        GLES30.glBufferData(GLES30.GL_ARRAY_BUFFER, count * 28, buf, GLES30.GL_DYNAMIC_DRAW)
+        GLES30.glEnableVertexAttribArray(0)
+        GLES30.glVertexAttribPointer(0, 3, GLES30.GL_FLOAT, false, 28, 0)
+        GLES30.glEnableVertexAttribArray(1)
+        GLES30.glVertexAttribPointer(1, 3, GLES30.GL_FLOAT, false, 28, 12)
+        GLES30.glEnableVertexAttribArray(2)
+        GLES30.glVertexAttribPointer(2, 1, GLES30.GL_FLOAT, false, 28, 24)
+        GLES30.glDrawArrays(GLES30.GL_POINTS, 0, count)
+        GLES30.glBindVertexArray(0)
+    }
+
+    private fun drawDeepSkyVolumes(allActive: List<AstronomicalObject>, coords: Map<String, CosmicCoord>) {
+        val gfx = graphicsSettings
+        val particleBudget = when (gfx.volumetricNebulaDetail) {
+            1 -> 420
+            2 -> 850
+            else -> 1300
+        }
+
+        galaxyProg.use()
+        GLES30.glUniformMatrix4fv(galaxyProg.uniform("uViewProjMatrix"), 1, false, vpMatrix, 0)
+        val pointScaleLoc = galaxyProg.uniform("uPointScale")
+        val camRelLoc = galaxyProg.uniform("uCamRelativePos")
+        val modelLoc = galaxyProg.uniform("uModelMatrix")
+        val alphaLoc = galaxyProg.uniform("uAlpha")
+
+        for (obj in allActive) {
+            if (!isDeepSkyVolume(obj.type)) continue
+            val wCoord = coords[obj.id] ?: continue
+            val deltaPc = wCoord.deltaPcFrom(camera.coord)
+            val distPc = deltaPc.length().coerceAtLeast(1e-6)
+            val radiusPc = (obj.radiusKm / CosmicConstants.KM_PER_PC).coerceAtLeast(1e-4)
+
+            // Skip giant cosmic structures until camera is beyond 500 kly unless selected
+            if ((obj.type == ObjectType.COSMIC_STRUCTURE || obj.type == ObjectType.GALAXY_CLUSTER) &&
+                distPc < 150_000.0 && obj.id != selectedObjectId
+            ) continue
+
+            val mesh = deepSkyMeshes.getOrPut(obj.id) {
+                DeepSkyCloudFactory.buildForStyle(
+                    style = obj.visualStyle,
+                    primaryHex = obj.primaryColorHex,
+                    secondaryHex = obj.secondaryColorHex,
+                    seed = (obj.id.hashCode().toLong() shl 16) xor obj.proceduralSeed,
+                    particleCount = particleBudget
+                )
+            }
+
+            // Angular-size-preserving scale onto [10 .. 1100] render sphere
+            val maxSkyDist = 1100.0
+            val renderDist = min(distPc, maxSkyDist)
+            val scaleToSky = renderDist / distPc
+            val renderRadius = (radiusPc * scaleToSky).toFloat().coerceIn(0.4f, 950f)
+
+            val dir = deltaPc / distPc
+            val cx = (dir.x * renderDist).toFloat()
+            val cy = (dir.y * renderDist).toFloat()
+            val cz = (dir.z * renderDist).toFloat()
+
+            Matrix.setIdentityM(modelMatrix, 0)
+            // Deterministic galaxy disk tilt based on ID
+            val tiltX = ((obj.id.hashCode() % 65) + 15).toFloat()
+            val tiltZ = (((obj.id.hashCode() shr 8) % 50) - 25).toFloat()
+            Matrix.rotateM(modelMatrix, 0, tiltX, 1f, 0f, 0f)
+            Matrix.rotateM(modelMatrix, 0, tiltZ, 0f, 0f, 1f)
+            Matrix.scaleM(modelMatrix, 0, renderRadius, renderRadius, renderRadius)
+
+            val angularSize = radiusPc / distPc
+            val alpha = (0.35f + angularSize.toFloat() * 4.5f).coerceIn(0.28f, 0.85f)
+
+            GLES30.glUniformMatrix4fv(modelLoc, 1, false, modelMatrix, 0)
+            GLES30.glUniform3f(camRelLoc, cx, cy, cz)
+            GLES30.glUniform1f(pointScaleLoc, (renderRadius * viewportH * 0.08f).coerceIn(45f, 1200f))
+            GLES30.glUniform1f(alphaLoc, alpha)
+            mesh.draw()
+        }
+    }
+
+    private fun drawScientificSkyOverlays(coords: Map<String, CosmicCoord>) {
+        val ov = overlaySettings
+        lineProg.use()
+        GLES30.glUniformMatrix4fv(lineProg.uniform("uViewProjMatrix"), 1, false, vpMatrix, 0)
+        val colorLoc = lineProg.uniform("uColor")
+
+        // Constellation Stick Figures
+        if (ov.showConstellationLines) {
+            var vCount = 0
+            for (seg in DeepSpaceCatalog.constellations) {
+                val c1 = coords[seg.startStarId] ?: continue
+                val c2 = coords[seg.endStarId] ?: continue
+                val d1 = c1.deltaPcFrom(camera.coord).normalized()
+                val d2 = c2.deltaPcFrom(camera.coord).normalized()
+                if (vCount * 3 + 6 >= gridScratch.size) break
+                val skyR = 1320f
+                gridScratch[vCount * 3] = (d1.x * skyR).toFloat()
+                gridScratch[vCount * 3 + 1] = (d1.y * skyR).toFloat()
+                gridScratch[vCount * 3 + 2] = (d1.z * skyR).toFloat()
+                vCount++
+                gridScratch[vCount * 3] = (d2.x * skyR).toFloat()
+                gridScratch[vCount * 3 + 1] = (d2.y * skyR).toFloat()
+                gridScratch[vCount * 3 + 2] = (d2.z * skyR).toFloat()
+                vCount++
+            }
+            GLES30.glUniform4f(colorLoc, 0.22f, 0.74f, 0.97f, 0.32f)
+            lineBatch.drawLines(gridScratch, vCount)
+        }
+
+        // Celestial Equatorial Grid
+        if (ov.showCelestialGrid) {
+            drawSphereGrid(colorLoc, tiltDeg = 0f, r = 0.28f, g = 0.56f, b = 0.88f, a = 0.18f)
+        }
+
+        // Ecliptic Plane (~23.44 deg tilted relative to equatorial)
+        if (ov.showEclipticPlane) {
+            drawSphereGrid(colorLoc, tiltDeg = 23.44f, r = 0.96f, g = 0.62f, b = 0.04f, a = 0.24f, equatorOnly = true)
+        }
+
+        // Galactic Plane (~62.87 deg inclination to celestial equator)
+        if (ov.showGalacticPlane) {
+            drawSphereGrid(colorLoc, tiltDeg = 62.87f, r = 0.65f, g = 0.55f, b = 0.98f, a = 0.25f, equatorOnly = true)
+        }
+    }
+
+    private fun drawSphereGrid(
+        colorLoc: Int,
+        tiltDeg: Float,
+        r: Float,
+        g: Float,
+        b: Float,
+        a: Float,
+        equatorOnly: Boolean = false
+    ) {
+        GLES30.glUniform4f(colorLoc, r, g, b, a)
+        val skyR = 1300f
+        val tiltRad = Math.toRadians(tiltDeg.toDouble())
+        val cosT = cos(tiltRad)
+        val sinT = sin(tiltRad)
+        val latAngles = if (equatorOnly) listOf(0.0) else listOf(-60.0, -30.0, 0.0, 30.0, 60.0)
+
+        for (lat in latAngles) {
+            val decRad = Math.toRadians(lat)
+            val y0 = sin(decRad)
+            val rad = cos(decRad)
+            var ptr = 0
+            val segs = 64
+            for (i in 0..segs) {
+                val ra = 2.0 * PI * i / segs
+                val x0 = rad * cos(ra)
+                val z0 = rad * sin(ra)
+                val yr = y0 * cosT - z0 * sinT
+                val zr = y0 * sinT + z0 * cosT
+                gridScratch[ptr++] = (x0 * skyR).toFloat()
+                gridScratch[ptr++] = (yr * skyR).toFloat()
+                gridScratch[ptr++] = (zr * skyR).toFloat()
+            }
+            lineBatch.drawLineStrip(gridScratch, segs + 1)
+        }
+    }
+
+    private fun drawOrbitLines(
+        allActive: List<AstronomicalObject>,
+        lookup: Map<String, AstronomicalObject>,
+        coords: Map<String, CosmicCoord>,
+        unitKm: Double
+    ) {
+        lineProg.use()
+        GLES30.glUniformMatrix4fv(lineProg.uniform("uViewProjMatrix"), 1, false, vpMatrix, 0)
+        val colorLoc = lineProg.uniform("uColor")
+
+        for (obj in allActive) {
+            if (!obj.hasKeplerOrbit) continue
+            val parent = obj.parentId?.let { lookup[it] } ?: continue
+            val parentCoord = coords[parent.id] ?: continue
+            val camDistToParent = camera.coord.distanceKmTo(parentCoord)
+            val orbitRadiusKm = obj.semiMajorAxisKm ?: continue
+            // Hide moon orbits when far out in deep space, hide planet orbits when inside planetary atmosphere
+            if (obj.type == ObjectType.MOON && camDistToParent > orbitRadiusKm * 35.0) continue
+            if (camDistToParent < orbitRadiusKm * 0.01 && obj.type != ObjectType.MOON) continue
+
+            val pts = OrbitalMechanics.sampleOrbitPathKm(obj, segments = 72)
+            if (pts.isEmpty()) continue
+
+            var ptr = 0
+            for (pt in pts) {
+                val worldPt = parentCoord.offsetByKm(pt)
+                val dKm = worldPt.deltaKmFrom(camera.coord)
+                val rawDist = dKm.length() / unitKm
+                val clampLimit = 9_500.0
+                val scaledDist = if (rawDist > clampLimit) {
+                    clampLimit + log10(rawDist / clampLimit) * 350.0
+                } else rawDist
+                val dir = if (dKm.lengthSquared() > 1e-6) dKm.normalized() else Vec3d.UNIT_X
+                orbitScratch[ptr++] = (dir.x * scaledDist).toFloat()
+                orbitScratch[ptr++] = (dir.y * scaledDist).toFloat()
+                orbitScratch[ptr++] = (dir.z * scaledDist).toFloat()
+            }
+
+            val isSelected = (obj.id == selectedObjectId)
+            if (isSelected) {
+                GLES30.glUniform4f(colorLoc, 0.22f, 0.74f, 0.97f, 0.72f)
+            } else if (obj.type == ObjectType.MOON) {
+                GLES30.glUniform4f(colorLoc, 0.58f, 0.64f, 0.75f, 0.25f)
+            } else {
+                GLES30.glUniform4f(colorLoc, 0.32f, 0.52f, 0.80f, 0.34f)
+            }
+            lineBatch.drawLineStrip(orbitScratch, pts.size)
+        }
+    }
+
+    private fun drawPlanetOrStar(
+        obj: AstronomicalObject,
+        camRelX: Float,
+        camRelY: Float,
+        camRelZ: Float,
+        renderRadius: Float,
+        sunDir: Vec3d,
+        distKm: Double,
+        j2000Days: Double
+    ) {
+        val rotDeg = obj.rotationPeriodHours?.let { periodH ->
+            if (abs(periodH) > 0.001) (((j2000Days * 24.0) / periodH) * 360.0 % 360.0).toFloat() else 0f
+        } ?: (simTimeAccum * 4f)
+
+        Matrix.setIdentityM(modelMatrix, 0)
+        Matrix.rotateM(modelMatrix, 0, obj.axialTiltDeg.toFloat(), 0f, 0f, 1f)
+        Matrix.rotateM(modelMatrix, 0, rotDeg, 0f, 1f, 0f)
+        Matrix.scaleM(modelMatrix, 0, renderRadius, renderRadius, renderRadius)
+
+        val pRgb = hexToRgb(obj.primaryColorHex)
+        val sRgb = hexToRgb(obj.secondaryColorHex)
+        val aRgb = hexToRgb(obj.atmosphereColorHex)
+
+        val styleInt = when (obj.visualStyle) {
+            VisualStyle.EARTH -> 0
+            VisualStyle.MERCURY_ROCKY, VisualStyle.MOON_CRATERED -> 1
+            VisualStyle.VENUS_HAZE -> 2
+            VisualStyle.MARS_RUST -> 3
+            VisualStyle.JUPITER_BANDED -> 4
+            VisualStyle.SATURN_BANDED -> 5
+            VisualStyle.URANUS_ICE -> 6
+            VisualStyle.NEPTUNE_STORM -> 7
+            VisualStyle.ICE_DWARF -> 8
+            VisualStyle.EXO_OCEAN -> 9
+            VisualStyle.STAR_PLASMA -> 10
+            VisualStyle.EXO_LAVA -> 11
+            else -> 12
+        }
+
+        // 1. Solid Sphere Pass
+        planetProg.use()
+        GLES30.glUniformMatrix4fv(planetProg.uniform("uModelMatrix"), 1, false, modelMatrix, 0)
+        GLES30.glUniformMatrix4fv(planetProg.uniform("uViewProjMatrix"), 1, false, vpMatrix, 0)
+        GLES30.glUniform3f(planetProg.uniform("uCamRelativePos"), camRelX, camRelY, camRelZ)
+        GLES30.glUniform1i(planetProg.uniform("uStyle"), styleInt)
+        GLES30.glUniform1f(planetProg.uniform("uTime"), simTimeAccum)
+        GLES30.glUniform1f(planetProg.uniform("uSeed"), (obj.id.hashCode() and 0xFFF).toFloat())
+        GLES30.glUniform1f(planetProg.uniform("uCloudsEnabled"), if (graphicsSettings.cloudLayerEnabled) 1f else 0f)
+        GLES30.glUniform3f(planetProg.uniform("uSunDir"), sunDir.x.toFloat(), sunDir.y.toFloat(), sunDir.z.toFloat())
+        GLES30.glUniform3f(planetProg.uniform("uPrimaryColor"), pRgb[0], pRgb[1], pRgb[2])
+        GLES30.glUniform3f(planetProg.uniform("uSecondaryColor"), sRgb[0], sRgb[1], sRgb[2])
+        GLES30.glUniform3f(planetProg.uniform("uAtmoColor"), aRgb[0], aRgb[1], aRgb[2])
+        sphereMesh.draw()
+
+        // 2. Planetary Rings Pass (Saturn, Uranus, Neptune, Jupiter)
+        if (obj.hasRings) {
+            GLES30.glDisable(GLES30.GL_CULL_FACE)
+            GLES30.glDepthMask(false)
+            Matrix.setIdentityM(modelMatrix, 0)
+            Matrix.rotateM(modelMatrix, 0, obj.axialTiltDeg.toFloat(), 0f, 0f, 1f)
+            Matrix.scaleM(modelMatrix, 0, renderRadius, renderRadius, renderRadius)
+
+            val ringRgb = hexToRgb(obj.ringColorHex)
+            ringProg.use()
+            GLES30.glUniformMatrix4fv(ringProg.uniform("uModelMatrix"), 1, false, modelMatrix, 0)
+            GLES30.glUniformMatrix4fv(ringProg.uniform("uViewProjMatrix"), 1, false, vpMatrix, 0)
+            GLES30.glUniform3f(ringProg.uniform("uCamRelativePos"), camRelX, camRelY, camRelZ)
+            GLES30.glUniform3f(ringProg.uniform("uRingColor"), ringRgb[0], ringRgb[1], ringRgb[2])
+            GLES30.glUniform3f(ringProg.uniform("uSunDir"), sunDir.x.toFloat(), sunDir.y.toFloat(), sunDir.z.toFloat())
+            GLES30.glUniform1f(ringProg.uniform("uPlanetRadiusRender"), renderRadius)
+            ringMesh.draw()
+
+            GLES30.glDepthMask(true)
+            GLES30.glEnable(GLES30.GL_CULL_FACE)
+        }
+
+        // 3. Rayleigh/Mie Atmospheric Scattering Shell Pass
+        if (obj.atmosphereDensity > 0.02f && graphicsSettings.atmosphereQuality > 0) {
+            val altRatio = (distKm / obj.radiusKm).toFloat()
+            val atmoScale = if (obj.type == ObjectType.STAR) 1.14f else 1.048f
+            // Transition smoothly into atmospheric sky dome when descending below 1.25 planet radii
+            val altitudeHaze = (1f - ((altRatio - 1.002f) / 0.35f)).coerceIn(0f, 1f)
+
+            GLES30.glDepthMask(false)
+            GLES30.glCullFace(if (altRatio < atmoScale) GLES30.GL_FRONT else GLES30.GL_BACK)
+            Matrix.setIdentityM(modelMatrix, 0)
+            Matrix.scaleM(modelMatrix, 0, renderRadius * atmoScale, renderRadius * atmoScale, renderRadius * atmoScale)
+
+            atmoProg.use()
+            GLES30.glUniformMatrix4fv(atmoProg.uniform("uModelMatrix"), 1, false, modelMatrix, 0)
+            GLES30.glUniformMatrix4fv(atmoProg.uniform("uViewProjMatrix"), 1, false, vpMatrix, 0)
+            GLES30.glUniform3f(atmoProg.uniform("uCamRelativePos"), camRelX, camRelY, camRelZ)
+            GLES30.glUniform3f(atmoProg.uniform("uSunDir"), sunDir.x.toFloat(), sunDir.y.toFloat(), sunDir.z.toFloat())
+            GLES30.glUniform3f(atmoProg.uniform("uAtmoColor"), aRgb[0], aRgb[1], aRgb[2])
+            GLES30.glUniform1f(atmoProg.uniform("uDensity"), obj.atmosphereDensity)
+            GLES30.glUniform1f(atmoProg.uniform("uAltitudeHaze"), altitudeHaze)
+            GLES30.glUniform1i(atmoProg.uniform("uQuality"), graphicsSettings.atmosphereQuality)
+            sphereMesh.draw()
+
+            GLES30.glCullFace(GLES30.GL_BACK)
+            GLES30.glDepthMask(true)
+        }
+    }
+
+    private fun drawBlackHole(
+        obj: AstronomicalObject,
+        camRelX: Float,
+        camRelY: Float,
+        camRelZ: Float,
+        renderRadius: Float
+    ) {
+        GLES30.glDisable(GLES30.GL_CULL_FACE)
+        GLES30.glDepthMask(false)
+
+        val right = camera.orientation.right()
+        val up = camera.orientation.up()
+        val pRgb = hexToRgb(obj.primaryColorHex)
+        val sRgb = hexToRgb(obj.secondaryColorHex)
+
+        bhProg.use()
+        GLES30.glUniformMatrix4fv(bhProg.uniform("uViewProjMatrix"), 1, false, vpMatrix, 0)
+        GLES30.glUniform3f(bhProg.uniform("uCamRelativePos"), camRelX, camRelY, camRelZ)
+        GLES30.glUniform3f(bhProg.uniform("uCamRight"), right.x.toFloat(), right.y.toFloat(), right.z.toFloat())
+        GLES30.glUniform3f(bhProg.uniform("uCamUp"), up.x.toFloat(), up.y.toFloat(), up.z.toFloat())
+        GLES30.glUniform1f(bhProg.uniform("uBillboardRadius"), renderRadius * 4.8f)
+        GLES30.glUniform1f(bhProg.uniform("uTime"), simTimeAccum)
+        GLES30.glUniform3f(bhProg.uniform("uPrimaryColor"), pRgb[0], pRgb[1], pRgb[2])
+        GLES30.glUniform3f(bhProg.uniform("uSecondaryColor"), sRgb[0], sRgb[1], sRgb[2])
+        GLES30.glUniform1f(bhProg.uniform("uDiskTilt"), 0.28f)
+        GLES30.glUniform1i(bhProg.uniform("uQuality"), graphicsSettings.blackHoleLensingQuality)
+        quadMesh.draw()
+
+        GLES30.glDepthMask(true)
+        GLES30.glEnable(GLES30.GL_CULL_FACE)
+    }
+
+    private fun computeScreenMarkers(
+        allActive: List<AstronomicalObject>,
+        coords: Map<String, CosmicCoord>
+    ): List<ScreenMarker> {
+        val result = ArrayList<ScreenMarker>(40)
+        val inVec = FloatArray(4)
+        val outVec = FloatArray(4)
+        val showLabels = overlaySettings.showObjectLabels
+
+        for (obj in allActive) {
+            val isSelected = obj.id == selectedObjectId
+            if (!showLabels && !isSelected) continue
+            val wCoord = coords[obj.id] ?: continue
+            val deltaPc = wCoord.deltaPcFrom(camera.coord)
+            val distPc = deltaPc.length()
+            val distKm = wCoord.distanceKmTo(camera.coord)
+
+            // Filter overcrowded moon labels when far away
+            if (obj.type == ObjectType.MOON && distKm > 8_000_000.0 && !isSelected) continue
+            if (obj.isProcedural && !isSelected && obj.type == ObjectType.STAR && distPc > 25.0) continue
+
+            val dir = if (distPc > 1e-12) deltaPc / distPc else {
+                val dKm = wCoord.deltaKmFrom(camera.coord)
+                if (dKm.lengthSquared() > 1e-9) dKm.normalized() else continue
+            }
+
+            inVec[0] = (dir.x * 100.0).toFloat()
+            inVec[1] = (dir.y * 100.0).toFloat()
+            inVec[2] = (dir.z * 100.0).toFloat()
+            inVec[3] = 1f
+            Matrix.multiplyMV(outVec, 0, vpMatrix, 0, inVec, 0)
+            if (outVec[3] <= 0.01f) continue // behind camera
+
+            val ndcX = outVec[0] / outVec[3]
+            val ndcY = outVec[1] / outVec[3]
+            if (ndcX < -1.05f || ndcX > 1.05f || ndcY < -1.05f || ndcY > 1.05f) continue
+
+            val sx = (ndcX + 1f) * 0.5f
+            val sy = (1f - ndcY) * 0.5f
+
+            result.add(
+                ScreenMarker(
+                    objectId = obj.id,
+                    name = obj.name,
+                    type = obj.type,
+                    screenXNorm = sx,
+                    screenYNorm = sy,
+                    distanceText = CosmicFormatter.formatDistanceKm((distKm - obj.radiusKm).coerceAtLeast(0.0)),
+                    isSelected = isSelected,
+                    isProcedural = obj.isProcedural
+                )
+            )
+            if (result.size >= 45) break
+        }
+        return result
+    }
+
+    private fun computeConstellationLabels(coords: Map<String, CosmicCoord>): List<ConstellationLabel> {
+        val grouped = DeepSpaceCatalog.constellations.groupBy { it.constellationName }
+        val labels = ArrayList<ConstellationLabel>(grouped.size)
+        val inVec = FloatArray(4)
+        val outVec = FloatArray(4)
+
+        for ((name, segs) in grouped) {
+            var sumDir = Vec3d.ZERO
+            var count = 0
+            for (seg in segs) {
+                val c = coords[seg.startStarId] ?: continue
+                sumDir += c.deltaPcFrom(camera.coord).normalized()
+                count++
+            }
+            if (count == 0) continue
+            val avg = sumDir.normalized()
+            inVec[0] = (avg.x * 100.0).toFloat()
+            inVec[1] = (avg.y * 100.0).toFloat()
+            inVec[2] = (avg.z * 100.0).toFloat()
+            inVec[3] = 1f
+            Matrix.multiplyMV(outVec, 0, vpMatrix, 0, inVec, 0)
+            if (outVec[3] <= 0.01f) continue
+            val ndcX = outVec[0] / outVec[3]
+            val ndcY = outVec[1] / outVec[3]
+            if (abs(ndcX) > 0.95f || abs(ndcY) > 0.95f) continue
+            labels.add(ConstellationLabel(name, (ndcX + 1f) * 0.5f, (1f - ndcY) * 0.5f))
+        }
+        return labels
+    }
+
+    private fun captureFramebuffer(): Bitmap {
+        val w = viewportW
+        val h = viewportH
+        val buf = ByteBuffer.allocateDirect(w * h * 4).order(ByteOrder.nativeOrder())
+        GLES30.glReadPixels(0, 0, w, h, GLES30.GL_RGBA, GLES30.GL_UNSIGNED_BYTE, buf)
+        val raw = IntArray(w * h)
+        buf.asIntBuffer().get(raw)
+        val flipped = IntArray(w * h)
+        for (y in 0 until h) {
+            for (x in 0 until w) {
+                val rgba = raw[y * w + x]
+                // Convert ABGR (little-endian RGBA) -> ARGB
+                val r = rgba and 0xFF
+                val g = (rgba ushr 8) and 0xFF
+                val b = (rgba ushr 16) and 0xFF
+                val a = (rgba ushr 24) and 0xFF
+                flipped[(h - 1 - y) * w + x] = (a shl 24) or (r shl 16) or (g shl 8) or b
+            }
+        }
+        return Bitmap.createBitmap(flipped, w, h, Bitmap.Config.ARGB_8888)
+    }
+
+    private fun hexToRgb(hex: Long): FloatArray = floatArrayOf(
+        ((hex shr 16) and 0xFF) / 255f,
+        ((hex shr 8) and 0xFF) / 255f,
+        (hex and 0xFF) / 255f
+    )
+}
