@@ -31,24 +31,25 @@ enum class SpeedUnitPreset(val label: String, val kmPerSec: Double) {
  * Includes planetary surface collision skimming, smooth exponential damping, and horizon landing alignment.
  */
 class UniverseCamera {
-    var mode: CameraMode = CameraMode.ORBIT
-    var coord: CosmicCoord = CosmicCoord.ORIGIN
-    var orientation: Quatd = Quatd.IDENTITY
+    @Volatile var mode: CameraMode = CameraMode.ORBIT
+    @Volatile var coord: CosmicCoord = CosmicCoord.ORIGIN
+    @Volatile var orientation: Quatd = Quatd.IDENTITY
 
-    var focusObjectId: String = "sol_earth"
-    var orbitDistanceKm: Double = 6_371.0 * 2.85
+    @Volatile var focusObjectId: String = "sol_earth"
+    @Volatile var orbitDistanceKm: Double = 6_371.0 * 2.85
 
+    private val inputLock = Any()
     private var targetOrbitDistanceKm: Double = orbitDistanceKm
     private var angularVelYaw: Double = 0.0
     private var angularVelPitch: Double = 0.0
     private var angularVelRoll: Double = 0.0
 
-    var maxCruiseSpeedKmPerSec: Double = 2500.0
-    var autoScaleSpeed: Boolean = true
-    var throttleForward: Double = 0.0
-    var throttleStrafe: Double = 0.0
-    var throttleVertical: Double = 0.0
-    var currentVelocityKmPerSec: Vec3d = Vec3d.ZERO
+    @Volatile var maxCruiseSpeedKmPerSec: Double = 2500.0
+    @Volatile var autoScaleSpeed: Boolean = true
+    @Volatile var throttleForward: Double = 0.0
+    @Volatile var throttleStrafe: Double = 0.0
+    @Volatile var throttleVertical: Double = 0.0
+    @Volatile var currentVelocityKmPerSec: Vec3d = Vec3d.ZERO
 
     private var lastFocusWorldCoord: CosmicCoord? = null
 
@@ -150,18 +151,22 @@ class UniverseCamera {
     }
 
     fun addLookRotation(deltaYawRad: Double, deltaPitchRad: Double, deltaRollRad: Double = 0.0) {
-        angularVelYaw += deltaYawRad * 14.0
-        angularVelPitch += deltaPitchRad * 14.0
-        angularVelRoll += deltaRollRad * 12.0
+        synchronized(inputLock) {
+            angularVelYaw += deltaYawRad * 14.0
+            angularVelPitch += deltaPitchRad * 14.0
+            angularVelRoll += deltaRollRad * 12.0
+        }
     }
 
     fun applyZoom(zoomFactor: Double, minRadiusKm: Double) {
         if (mode == CameraMode.ORBIT) {
             val minAllowed = minRadiusKm + max(minRadiusKm * 0.0012, 0.5)
-            targetOrbitDistanceKm = (targetOrbitDistanceKm * zoomFactor).coerceIn(
-                minAllowed,
-                CosmicConstants.KM_PER_LY * 50_000_000_000.0
-            )
+            synchronized(inputLock) {
+                targetOrbitDistanceKm = (targetOrbitDistanceKm * zoomFactor).coerceIn(
+                    minAllowed,
+                    CosmicConstants.KM_PER_LY * 50_000_000_000.0
+                )
+            }
         } else if (mode == CameraMode.FREE_FLIGHT) {
             val stepKm = maxCruiseSpeedKmPerSec * 0.25 * (1.0 - zoomFactor)
             coord = coord.offsetByKm(orientation.forward() * stepKm)
@@ -200,12 +205,17 @@ class UniverseCamera {
         val dt = dtSeconds.coerceIn(0.001, 0.05)
 
         val rotDamping = exp(-10.0 * dt)
-        val yawStep = angularVelYaw * dt
-        val pitchStep = angularVelPitch * dt
-        val rollStep = angularVelRoll * dt
-        angularVelYaw *= rotDamping
-        angularVelPitch *= rotDamping
-        angularVelRoll *= rotDamping
+        val yawStep: Double
+        val pitchStep: Double
+        val rollStep: Double
+        synchronized(inputLock) {
+            yawStep = angularVelYaw * dt
+            pitchStep = angularVelPitch * dt
+            rollStep = angularVelRoll * dt
+            angularVelYaw *= rotDamping
+            angularVelPitch *= rotDamping
+            angularVelRoll *= rotDamping
+        }
 
         if (mode == CameraMode.ORBIT && focusWorldCoord != null) {
             val prevFocus = lastFocusWorldCoord
@@ -227,9 +237,12 @@ class UniverseCamera {
             orientation = (rotDelta * orientation).normalized()
 
             val minAllowed = focusObj?.let { minSurfaceRadiusKm(it) } ?: 1.0
-            targetOrbitDistanceKm = targetOrbitDistanceKm.coerceAtLeast(minAllowed)
+            val targetDist = synchronized(inputLock) {
+                targetOrbitDistanceKm = targetOrbitDistanceKm.coerceAtLeast(minAllowed)
+                targetOrbitDistanceKm
+            }
             val zoomLerp = 1.0 - exp(-12.0 * dt)
-            orbitDistanceKm += (targetOrbitDistanceKm - orbitDistanceKm) * zoomLerp
+            orbitDistanceKm += (targetDist - orbitDistanceKm) * zoomLerp
 
             val camDirFromFocus = -orientation.forward()
             coord = focusWorldCoord.offsetByKm(camDirFromFocus * orbitDistanceKm)
@@ -238,7 +251,7 @@ class UniverseCamera {
             val qYaw = Quatd.fromAxisAngle(orientation.up(), -yawStep)
             val qPitch = Quatd.fromAxisAngle(orientation.right(), -pitchStep)
             val qRoll = Quatd.fromAxisAngle(orientation.forward(), rollStep)
-            orientation = (qRoll * qYaw * qPitch).normalized()
+            orientation = (qRoll * qYaw * qPitch * orientation).normalized()
 
             if (autoScaleSpeed) {
                 val safeAlt = nearestSurfaceDistKm.coerceAtLeast(1.0)

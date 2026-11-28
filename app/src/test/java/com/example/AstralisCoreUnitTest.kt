@@ -181,4 +181,45 @@ class AstralisCoreUnitTest {
             }
         }
     }
+
+    @Test
+    fun freeFlight_lookRotationAccumulatesAndPersistsAcrossFrames() {
+        val lookup = SolarSystemCatalog.objects.associateBy { it.id }
+        val earth = lookup["sol_earth"]!!
+        val sun = lookup["sol_sun"]!!
+        val earthCoord = OrbitalMechanics.resolveWorldCoord(earth, lookup, 0.0)
+        val sunCoord = OrbitalMechanics.resolveWorldCoord(sun, lookup, 0.0)
+
+        val camera = UniverseCamera()
+        camera.initializeAtEarth(earthCoord, sunCoord)
+        val initialForward = camera.orientation.forward()
+
+        camera.switchMode(CameraMode.FREE_FLIGHT, earthCoord, earth)
+        // Update once with zero input: orientation must remain close to initialForward (not reset to IDENTITY)
+        camera.update(0.016, earth, earthCoord, earth, earthCoord, 10_000.0)
+        assertTrue(
+            "Entering Free Flight must preserve current camera orientation",
+            camera.orientation.forward().dot(initialForward) > 0.999
+        )
+
+        // Apply yaw/pitch look swipe (~30 degrees) and step multiple frames
+        camera.addLookRotation(deltaYawRad = 0.35, deltaPitchRad = 0.15)
+        for (i in 0 until 25) {
+            camera.update(0.016, earth, earthCoord, earth, earthCoord, 10_000.0)
+        }
+        val rotatedForward = camera.orientation.forward()
+        assertTrue(
+            "Camera must turn significantly away from initialForward after look rotation",
+            rotatedForward.dot(initialForward) < 0.95
+        )
+
+        // Step more frames with no input: rotated orientation must persist!
+        for (i in 0 until 30) {
+            camera.update(0.016, earth, earthCoord, earth, earthCoord, 10_000.0)
+        }
+        assertTrue(
+            "Rotated Free Flight camera orientation must persist with zero input",
+            camera.orientation.forward().dot(rotatedForward) > 0.995
+        )
+    }
 }
