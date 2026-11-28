@@ -106,14 +106,16 @@ class UniverseRenderer(
     private lateinit var ringProg: GlProgram
     private lateinit var bhProg: GlProgram
     private lateinit var starProg: GlProgram
+    private lateinit var deepSkyVolProg: GlProgram
     private lateinit var galaxyProg: GlProgram
     private lateinit var lineProg: GlProgram
     private lateinit var bloomBrightProg: GlProgram
     private lateinit var bloomBlurProg: GlProgram
     private lateinit var bloomCompositeProg: GlProgram
 
-    // Offscreen render targets (resolution-scaled scene + quarter-res ping-pong bloom)
+    // Offscreen render targets (resolution-scaled scene, black hole lensing snapshot, + quarter-res ping-pong bloom)
     private val sceneFbo = OffscreenFbo("scene")
+    private val bgSnapshotFbo = OffscreenFbo("bhBg")
     private val bloomFboA = OffscreenFbo("bloomA")
     private val bloomFboB = OffscreenFbo("bloomB")
     private var renderTargetW = 1
@@ -199,6 +201,7 @@ class UniverseRenderer(
         ringProg = GlProgram(ShaderSources.RING_VERT, ShaderSources.RING_FRAG)
         bhProg = GlProgram(ShaderSources.BLACKHOLE_VERT, ShaderSources.BLACKHOLE_FRAG)
         starProg = GlProgram(ShaderSources.STAR_VERT, ShaderSources.STAR_FRAG)
+        deepSkyVolProg = GlProgram(ShaderSources.DEEP_SKY_VOL_VERT, ShaderSources.DEEP_SKY_VOL_FRAG)
         galaxyProg = GlProgram(ShaderSources.GALAXY_VERT, ShaderSources.GALAXY_FRAG)
         lineProg = GlProgram(ShaderSources.LINE_VERT, ShaderSources.LINE_FRAG)
         bloomBrightProg = GlProgram(ShaderSources.BLOOM_QUAD_VERT, ShaderSources.BLOOM_BRIGHT_FRAG)
@@ -206,6 +209,7 @@ class UniverseRenderer(
         bloomCompositeProg = GlProgram(ShaderSources.BLOOM_QUAD_VERT, ShaderSources.BLOOM_COMPOSITE_FRAG)
 
         sceneFbo.release()
+        bgSnapshotFbo.release()
         bloomFboA.release()
         bloomFboB.release()
         starVboInitialized = false
@@ -305,12 +309,35 @@ class UniverseRenderer(
             camera.update(dt, focusObj, focusCoord, nearestObj, nearestWorldCoord, safeNearestSurfaceKm)
         }
 
-        // Render setup: use scaled offscreen Scene FBO when resolutionScale < 1.0 or HDR Bloom is enabled
+        // Collect local/visible solid bodies and sort back-to-front before choosing FBO mode
+        val sunCoord = resolvedWorldCoords["sol_sun"] ?: CosmicCoord.ORIGIN
+        val solidCandidates = ArrayList<Pair<AstronomicalObject, Double>>(64)
+        var hasBlackHoleVisible = false
+        for (obj in allActive) {
+            if (isDeepSkyVolume(obj.type)) continue
+            val wCoord = resolvedWorldCoords[obj.id] ?: continue
+            val distKm = camera.coord.distanceKmTo(wCoord)
+            // Render stars in Pass 2 only when within ~40,000 AU (~0.63 ly) so they become 3D plasma spheres
+            if (obj.type == ObjectType.STAR && distKm > CosmicConstants.KM_PER_AU * 40_000.0) continue
+            // Black holes can be approached closely too
+            if (obj.type == ObjectType.BLACK_HOLE && distKm > obj.radiusKm * 5000.0) continue
+            // Exoplanets / Moons: cull only if extremely tiny far outside parent system
+            if ((obj.type == ObjectType.MOON || obj.type == ObjectType.ASTEROID || obj.type == ObjectType.COMET) &&
+                distKm > obj.radiusKm * 45_000.0 && obj.id != selectedObjectId
+            ) continue
+            if (obj.type == ObjectType.BLACK_HOLE) hasBlackHoleVisible = true
+            solidCandidates.add(obj to distKm)
+        }
+        solidCandidates.sortByDescending { it.second }
+
+        // Render setup: use scaled offscreen Scene FBO when resolutionScale < 1.0, HDR Bloom is enabled,
+        // or a visible black hole requires background sky sampling for gravitational lensing.
         val gfx = graphicsSettings
         val resScale = gfx.resolutionScale.coerceIn(0.60f, 1.0f)
-        val wantsOffscreen = gfx.hdrBloomEnabled || resScale < 0.99f
+        val wantsOffscreen = gfx.hdrBloomEnabled || resScale < 0.99f || hasBlackHoleVisible
         var usingSceneFbo = false
         var usingBloomFbo = false
+        var hasBgSnapshot = false
         if (wantsOffscreen) {
             val sceneW = (viewportW * resScale).toInt().coerceAtLeast(320)
             val sceneH = (viewportH * resScale).toInt().coerceAtLeast(320)
@@ -320,6 +347,9 @@ class UniverseRenderer(
                 val bloomH = (sceneH / 4).coerceAtLeast(1)
                 usingBloomFbo = bloomFboA.ensureSize(bloomW, bloomH, withDepth = false) &&
                     bloomFboB.ensureSize(bloomW, bloomH, withDepth = false)
+            }
+            if (usingSceneFbo && hasBlackHoleVisible) {
+                hasBgSnapshot = bgSnapshotFbo.ensureSize(sceneW, sceneH, withDepth = false)
             }
         }
 
@@ -359,6 +389,7 @@ class UniverseRenderer(
         GLES30.glClear(GLES30.GL_DEPTH_BUFFER_BIT)
         GLES30.glEnable(GLES30.GL_DEPTH_TEST)
         GLES30.glEnable(GLES30.GL_CULL_FACE)
+        GLES30.glCullFace(GLES30.GL_BACK)
         GLES30.glBlendFunc(GLES30.GL_SRC_ALPHA, GLES30.GL_ONE_MINUS_SRC_ALPHA)
 
         // Adaptive unit scale anchored to camera altitude so close surfaces have crystal depth precision
@@ -370,25 +401,6 @@ class UniverseRenderer(
         if (overlaySettings.showOrbitPaths) {
             drawOrbitLines(allActive, lookup, resolvedWorldCoords, unitKm)
         }
-
-        // Collect local/visible solid bodies and sort back-to-front
-        val sunCoord = resolvedWorldCoords["sol_sun"] ?: CosmicCoord.ORIGIN
-        val solidCandidates = ArrayList<Pair<AstronomicalObject, Double>>(64)
-        for (obj in allActive) {
-            if (isDeepSkyVolume(obj.type)) continue
-            val wCoord = resolvedWorldCoords[obj.id] ?: continue
-            val distKm = camera.coord.distanceKmTo(wCoord)
-            // Render stars in Pass 2 only when within ~40,000 AU (~0.63 ly) so they become 3D plasma spheres
-            if (obj.type == ObjectType.STAR && distKm > CosmicConstants.KM_PER_AU * 40_000.0) continue
-            // Black holes can be approached closely too
-            if (obj.type == ObjectType.BLACK_HOLE && distKm > obj.radiusKm * 5000.0) continue
-            // Exoplanets / Moons: cull only if extremely tiny far outside parent system
-            if ((obj.type == ObjectType.MOON || obj.type == ObjectType.ASTEROID || obj.type == ObjectType.COMET) &&
-                distKm > obj.radiusKm * 45_000.0 && obj.id != selectedObjectId
-            ) continue
-            solidCandidates.add(obj to distKm)
-        }
-        solidCandidates.sortByDescending { it.second }
 
         for ((obj, distKm) in solidCandidates) {
             val wCoord = resolvedWorldCoords[obj.id] ?: continue
@@ -419,7 +431,7 @@ class UniverseRenderer(
             }
 
             if (obj.type == ObjectType.BLACK_HOLE) {
-                drawBlackHole(obj, camRelX, camRelY, camRelZ, renderRadius)
+                drawBlackHole(obj, camRelX, camRelY, camRelZ, renderRadius, canSampleBg = usingSceneFbo && hasBgSnapshot)
             } else {
                 drawPlanetOrStar(obj, camRelX, camRelY, camRelZ, renderRadius, sunDirVec, distKm, j2000)
             }
@@ -436,46 +448,49 @@ class UniverseRenderer(
             if (usingBloomFbo) {
                 // Bright highlight extract
                 bloomFboA.bind()
-                bloomBrightProg.use()
-                GLES30.glActiveTexture(GLES30.GL_TEXTURE0)
-                GLES30.glBindTexture(GLES30.GL_TEXTURE_2D, sceneFbo.colorTexId)
-                GLES30.glUniform1i(bloomBrightProg.uniform("uSceneTex"), 0)
-                quadMesh.draw()
+                if (bloomBrightProg.use()) {
+                    GLES30.glActiveTexture(GLES30.GL_TEXTURE0)
+                    GLES30.glBindTexture(GLES30.GL_TEXTURE_2D, sceneFbo.colorTexId)
+                    GLES30.glUniform1i(bloomBrightProg.uniform("uSceneTex"), 0)
+                    quadMesh.draw()
+                }
 
-                // Horizontal Gaussian blur
+                // Horizontal Gaussian blur (tightened radius preserves crisp terrain & rings)
                 bloomFboB.bind()
-                bloomBlurProg.use()
-                GLES30.glActiveTexture(GLES30.GL_TEXTURE0)
-                GLES30.glBindTexture(GLES30.GL_TEXTURE_2D, bloomFboA.colorTexId)
-                GLES30.glUniform1i(bloomBlurProg.uniform("uSourceTex"), 0)
-                GLES30.glUniform2f(bloomBlurProg.uniform("uTexelStep"), 1.5f / bloomFboA.width, 0f)
-                quadMesh.draw()
+                if (bloomBlurProg.use()) {
+                    GLES30.glActiveTexture(GLES30.GL_TEXTURE0)
+                    GLES30.glBindTexture(GLES30.GL_TEXTURE_2D, bloomFboA.colorTexId)
+                    GLES30.glUniform1i(bloomBlurProg.uniform("uSourceTex"), 0)
+                    GLES30.glUniform2f(bloomBlurProg.uniform("uTexelStep"), 1.15f / bloomFboA.width, 0f)
+                    quadMesh.draw()
 
-                // Vertical Gaussian blur
-                bloomFboA.bind()
-                GLES30.glBindTexture(GLES30.GL_TEXTURE_2D, bloomFboB.colorTexId)
-                GLES30.glUniform2f(bloomBlurProg.uniform("uTexelStep"), 0f, 1.5f / bloomFboA.height)
-                quadMesh.draw()
+                    // Vertical Gaussian blur
+                    bloomFboA.bind()
+                    GLES30.glBindTexture(GLES30.GL_TEXTURE_2D, bloomFboB.colorTexId)
+                    GLES30.glUniform2f(bloomBlurProg.uniform("uTexelStep"), 0f, 1.15f / bloomFboA.height)
+                    quadMesh.draw()
+                }
             }
 
             // Composite to screen framebuffer 0
             GLES30.glBindFramebuffer(GLES30.GL_FRAMEBUFFER, 0)
             GLES30.glViewport(0, 0, viewportW, viewportH)
-            bloomCompositeProg.use()
-            GLES30.glActiveTexture(GLES30.GL_TEXTURE0)
-            GLES30.glBindTexture(GLES30.GL_TEXTURE_2D, sceneFbo.colorTexId)
-            GLES30.glUniform1i(bloomCompositeProg.uniform("uSceneTex"), 0)
-            GLES30.glActiveTexture(GLES30.GL_TEXTURE1)
-            GLES30.glBindTexture(
-                GLES30.GL_TEXTURE_2D,
-                if (usingBloomFbo) bloomFboA.colorTexId else sceneFbo.colorTexId
-            )
-            GLES30.glUniform1i(bloomCompositeProg.uniform("uBloomTex"), 1)
-            GLES30.glUniform1f(
-                bloomCompositeProg.uniform("uBloomStrength"),
-                if (usingBloomFbo) 0.56f else 0.0f
-            )
-            quadMesh.draw()
+            if (bloomCompositeProg.use()) {
+                GLES30.glActiveTexture(GLES30.GL_TEXTURE0)
+                GLES30.glBindTexture(GLES30.GL_TEXTURE_2D, sceneFbo.colorTexId)
+                GLES30.glUniform1i(bloomCompositeProg.uniform("uSceneTex"), 0)
+                GLES30.glActiveTexture(GLES30.GL_TEXTURE1)
+                GLES30.glBindTexture(
+                    GLES30.GL_TEXTURE_2D,
+                    if (usingBloomFbo) bloomFboA.colorTexId else sceneFbo.colorTexId
+                )
+                GLES30.glUniform1i(bloomCompositeProg.uniform("uBloomTex"), 1)
+                GLES30.glUniform1f(
+                    bloomCompositeProg.uniform("uBloomStrength"),
+                    if (usingBloomFbo) 0.42f else 0.0f
+                )
+                quadMesh.draw()
+            }
             GLES30.glActiveTexture(GLES30.GL_TEXTURE0)
         }
 
@@ -628,13 +643,30 @@ class UniverseRenderer(
             2 -> 850
             else -> 1300
         }
+        val volSteps = when {
+            gfx.volumetricNebulaDetail <= 1 || adaptiveDetailDrop > 0 -> 12
+            gfx.volumetricNebulaDetail == 2 -> 18
+            else -> 26
+        }
 
-        galaxyProg.use()
-        GLES30.glUniformMatrix4fv(galaxyProg.uniform("uViewProjMatrix"), 1, false, vpMatrix, 0)
+        val volModelLoc = deepSkyVolProg.uniform("uModelMatrix")
+        val volVpLoc = deepSkyVolProg.uniform("uViewProjMatrix")
+        val volCamRelLoc = deepSkyVolProg.uniform("uCamRelativePos")
+        val volRadiusLoc = deepSkyVolProg.uniform("uRenderRadius")
+        val volStyleLoc = deepSkyVolProg.uniform("uDeepStyle")
+        val volStepsLoc = deepSkyVolProg.uniform("uVolSteps")
+        val volSeedLoc = deepSkyVolProg.uniform("uSeed")
+        val volArmsLoc = deepSkyVolProg.uniform("uArmCount")
+        val volDustRingLoc = deepSkyVolProg.uniform("uHasDustRing")
+        val volAlphaLoc = deepSkyVolProg.uniform("uAlpha")
+        val volPriLoc = deepSkyVolProg.uniform("uPrimaryColor")
+        val volSecLoc = deepSkyVolProg.uniform("uSecondaryColor")
+
         val pointScaleLoc = galaxyProg.uniform("uPointScale")
         val camRelLoc = galaxyProg.uniform("uCamRelativePos")
         val modelLoc = galaxyProg.uniform("uModelMatrix")
         val alphaLoc = galaxyProg.uniform("uAlpha")
+        val vpLoc = galaxyProg.uniform("uViewProjMatrix")
 
         for (obj in allActive) {
             if (!isDeepSkyVolume(obj.type)) continue
@@ -658,11 +690,17 @@ class UniverseRenderer(
                 )
             }
 
-            // Angular-size-preserving scale onto [10 .. 1100] render sphere
-            val maxSkyDist = 1100.0
-            val renderDist = min(distPc, maxSkyDist)
-            val scaleToSky = renderDist / distPc
-            val renderRadius = (radiusPc * scaleToSky).toFloat().coerceIn(0.4f, 950f)
+            // Preserve true angular scale outside objects AND keep interior camera geometry inside sphere when inside Milky Way/nebulae
+            val renderDist: Double
+            val renderRadius: Float
+            if (distPc < radiusPc) {
+                renderRadius = 900f
+                renderDist = 900.0 * (distPc / radiusPc)
+            } else {
+                renderDist = min(distPc, 1100.0)
+                val scaleToSky = renderDist / distPc
+                renderRadius = (radiusPc * scaleToSky).toFloat().coerceIn(0.4f, 950f)
+            }
 
             val dir = deltaPc / distPc
             val cx = (dir.x * renderDist).toFloat()
@@ -670,9 +708,9 @@ class UniverseRenderer(
             val cz = (dir.z * renderDist).toFloat()
 
             Matrix.setIdentityM(modelMatrix, 0)
-            // Deterministic galaxy disk tilt based on ID
-            val tiltX = ((obj.id.hashCode() % 65) + 15).toFloat()
-            val tiltZ = (((obj.id.hashCode() shr 8) % 50) - 25).toFloat()
+            // Deterministic galaxy disk tilt based on ID (align Milky Way closer to true galactic plane)
+            val tiltX = if (obj.id == "gal_milky_way") 62.87f else ((obj.id.hashCode() % 65) + 15).toFloat()
+            val tiltZ = if (obj.id == "gal_milky_way") -18.0f else (((obj.id.hashCode() shr 8) % 50) - 25).toFloat()
             Matrix.rotateM(modelMatrix, 0, tiltX, 1f, 0f, 0f)
             Matrix.rotateM(modelMatrix, 0, tiltZ, 0f, 0f, 1f)
             Matrix.scaleM(modelMatrix, 0, renderRadius, renderRadius, renderRadius)
@@ -680,12 +718,70 @@ class UniverseRenderer(
             val angularSize = radiusPc / distPc
             val alpha = (0.35f + angularSize.toFloat() * 4.5f).coerceIn(0.28f, 0.85f)
 
-            GLES30.glUniformMatrix4fv(modelLoc, 1, false, modelMatrix, 0)
-            GLES30.glUniform3f(camRelLoc, cx, cy, cz)
-            GLES30.glUniform1f(pointScaleLoc, (renderRadius * renderTargetH * 0.08f).coerceIn(45f, 1200f))
-            GLES30.glUniform1f(alphaLoc, alpha)
-            mesh.draw()
+            val deepStyleInt = when (obj.visualStyle) {
+                VisualStyle.GALAXY_SPIRAL -> 0
+                VisualStyle.GALAXY_BARRED -> 1
+                VisualStyle.GALAXY_ELLIPTICAL -> 2
+                VisualStyle.GALAXY_IRREGULAR -> 3
+                VisualStyle.NEBULA_EMISSION, VisualStyle.NEBULA_REFLECTION, VisualStyle.NEBULA_DARK -> 4
+                VisualStyle.NEBULA_PLANETARY -> 5
+                VisualStyle.NEBULA_SUPERNOVA -> 6
+                else -> -1
+            }
+
+            val useVolumetric = deepStyleInt >= 0 &&
+                deepSkyVolProg.isValid &&
+                (angularSize > 0.0025 || obj.id == selectedObjectId)
+
+            if (useVolumetric && deepSkyVolProg.use()) {
+                val pRgb = hexToRgb(obj.primaryColorHex)
+                val sRgb = hexToRgb(obj.secondaryColorHex)
+                val armCount = if (obj.id == "gal_milky_way" || obj.id == "gal_andromeda") {
+                    2f
+                } else {
+                    (2 + abs(obj.id.hashCode() % 3)).toFloat()
+                }
+                val volAlpha = if (obj.id == "gal_milky_way" && distPc < radiusPc) {
+                    (0.36f + 0.50f * (distPc / radiusPc).toFloat()).coerceIn(0.36f, 0.86f)
+                } else {
+                    (0.65f + angularSize.toFloat() * 2.5f).coerceIn(0.65f, 1.0f)
+                }
+
+                GLES30.glEnable(GLES30.GL_CULL_FACE)
+                GLES30.glCullFace(GLES30.GL_FRONT)
+                GLES30.glBlendFunc(GLES30.GL_ONE, GLES30.GL_ONE_MINUS_SRC_ALPHA)
+
+                GLES30.glUniformMatrix4fv(volModelLoc, 1, false, modelMatrix, 0)
+                GLES30.glUniformMatrix4fv(volVpLoc, 1, false, vpMatrix, 0)
+                GLES30.glUniform3f(volCamRelLoc, cx, cy, cz)
+                GLES30.glUniform1f(volRadiusLoc, renderRadius)
+                GLES30.glUniform1i(volStyleLoc, deepStyleInt)
+                GLES30.glUniform1i(volStepsLoc, volSteps)
+                GLES30.glUniform1f(volSeedLoc, (obj.id.hashCode() and 0xFFF).toFloat())
+                GLES30.glUniform1f(volArmsLoc, armCount)
+                GLES30.glUniform1f(volDustRingLoc, if (obj.id == "gal_sombrero") 1f else 0f)
+                GLES30.glUniform1f(volAlphaLoc, volAlpha)
+                GLES30.glUniform3f(volPriLoc, pRgb[0], pRgb[1], pRgb[2])
+                GLES30.glUniform3f(volSecLoc, sRgb[0], sRgb[1], sRgb[2])
+                sphereMesh.draw()
+
+                GLES30.glDisable(GLES30.GL_CULL_FACE)
+                GLES30.glCullFace(GLES30.GL_BACK)
+            }
+
+            if (galaxyProg.use()) {
+                GLES30.glBlendFunc(GLES30.GL_ONE, GLES30.GL_ONE)
+                GLES30.glUniformMatrix4fv(vpLoc, 1, false, vpMatrix, 0)
+                GLES30.glUniformMatrix4fv(modelLoc, 1, false, modelMatrix, 0)
+                GLES30.glUniform3f(camRelLoc, cx, cy, cz)
+                GLES30.glUniform1f(pointScaleLoc, (renderRadius * renderTargetH * 0.08f).coerceIn(45f, 1200f))
+                val spriteAlpha = if (useVolumetric) alpha * 0.62f else alpha
+                GLES30.glUniform1f(alphaLoc, spriteAlpha)
+                mesh.draw()
+            }
         }
+        GLES30.glBlendFunc(GLES30.GL_SRC_ALPHA, GLES30.GL_ONE)
+        GLES30.glDisable(GLES30.GL_CULL_FACE)
     }
 
     private fun drawScientificSkyOverlays(coords: Map<String, CosmicCoord>) {
@@ -913,22 +1009,22 @@ class UniverseRenderer(
             val atmoIntensity: Float
             when {
                 obj.type == ObjectType.STAR -> {
-                    atmoScale = 1.14f; rimFalloff = 2.20f; atmoIntensity = 1.15f
+                    atmoScale = 1.13f; rimFalloff = 2.30f; atmoIntensity = 1.10f
                 }
                 obj.visualStyle == VisualStyle.VENUS_HAZE -> {
-                    atmoScale = 1.068f; rimFalloff = 2.15f; atmoIntensity = 1.15f
+                    atmoScale = 1.060f; rimFalloff = 2.35f; atmoIntensity = 1.05f
                 }
                 obj.visualStyle == VisualStyle.EARTH || obj.visualStyle == VisualStyle.EXO_OCEAN -> {
-                    atmoScale = 1.052f; rimFalloff = 2.70f; atmoIntensity = 1.05f
+                    atmoScale = 1.046f; rimFalloff = 2.95f; atmoIntensity = 0.92f
                 }
                 obj.visualStyle == VisualStyle.JUPITER_BANDED ||
                     obj.visualStyle == VisualStyle.SATURN_BANDED ||
                     obj.visualStyle == VisualStyle.URANUS_ICE ||
                     obj.visualStyle == VisualStyle.NEPTUNE_STORM -> {
-                    atmoScale = 1.042f; rimFalloff = 2.85f; atmoIntensity = 0.95f
+                    atmoScale = 1.038f; rimFalloff = 3.05f; atmoIntensity = 0.88f
                 }
                 else -> {
-                    atmoScale = 1.036f; rimFalloff = 3.25f; atmoIntensity = 0.85f
+                    atmoScale = 1.032f; rimFalloff = 3.45f; atmoIntensity = 0.78f
                 }
             }
             // Transition smoothly into atmospheric sky dome when descending below 1.35 planet radii
@@ -997,31 +1093,113 @@ class UniverseRenderer(
         camRelX: Float,
         camRelY: Float,
         camRelZ: Float,
-        renderRadius: Float
+        renderRadius: Float,
+        canSampleBg: Boolean
     ) {
-        GLES30.glDisable(GLES30.GL_CULL_FACE)
-        GLES30.glDepthMask(false)
+        if (!bhProg.isValid) return
 
-        val right = camera.orientation.right()
-        val up = camera.orientation.up()
+        // Snapshot already-rendered background stars, nebulae & distant bodies for gravitational lensing
+        var bgTexBound = false
+        if (canSampleBg && bgSnapshotFbo.isComplete && sceneFbo.isComplete) {
+            GLES30.glBindFramebuffer(GLES30.GL_READ_FRAMEBUFFER, sceneFbo.fboId)
+            GLES30.glBindFramebuffer(GLES30.GL_DRAW_FRAMEBUFFER, bgSnapshotFbo.fboId)
+            GLES30.glBlitFramebuffer(
+                0, 0, sceneFbo.width, sceneFbo.height,
+                0, 0, bgSnapshotFbo.width, bgSnapshotFbo.height,
+                GLES30.GL_COLOR_BUFFER_BIT,
+                GLES30.GL_LINEAR
+            )
+            sceneFbo.bind()
+            bgTexBound = true
+        }
+
+        val boundFactor = 9.0f
+        Matrix.setIdentityM(modelMatrix, 0)
+        Matrix.scaleM(
+            modelMatrix,
+            0,
+            renderRadius * boundFactor,
+            renderRadius * boundFactor,
+            renderRadius * boundFactor
+        )
+
+        val tiltDeg = if (abs(obj.axialTiltDeg) > 1.0) obj.axialTiltDeg else 23.0
+        val tiltRad = Math.toRadians(tiltDeg)
+        val yawRad = Math.toRadians(((obj.id.hashCode() and 0xFF) % 180).toDouble())
+        val diskNormal = Vec3d(
+            sin(yawRad) * sin(tiltRad),
+            cos(tiltRad),
+            cos(yawRad) * sin(tiltRad)
+        ).normalized()
+        val refVec = if (abs(diskNormal.y) < 0.9) Vec3d.UNIT_Y else Vec3d.UNIT_X
+        val diskRight = refVec.cross(diskNormal).normalized()
+        val diskFwd = diskNormal.cross(diskRight).normalized()
+
+        val geodesicSteps = when {
+            graphicsSettings.blackHoleLensingQuality <= 1 && adaptiveDetailDrop > 0 -> 16
+            graphicsSettings.blackHoleLensingQuality <= 1 -> 20
+            graphicsSettings.blackHoleLensingQuality == 2 && adaptiveDetailDrop > 0 -> 20
+            graphicsSettings.blackHoleLensingQuality == 2 -> 28
+            graphicsSettings.blackHoleLensingQuality == 3 && adaptiveDetailDrop > 0 -> 30
+            graphicsSettings.blackHoleLensingQuality == 3 -> 36
+            else -> if (adaptiveDetailDrop > 0) 36 else 44
+        }
+
         val pRgb = hexToRgb(obj.primaryColorHex)
         val sRgb = hexToRgb(obj.secondaryColorHex)
 
-        bhProg.use()
-        GLES30.glUniformMatrix4fv(bhProg.uniform("uViewProjMatrix"), 1, false, vpMatrix, 0)
-        GLES30.glUniform3f(bhProg.uniform("uCamRelativePos"), camRelX, camRelY, camRelZ)
-        GLES30.glUniform3f(bhProg.uniform("uCamRight"), right.x.toFloat(), right.y.toFloat(), right.z.toFloat())
-        GLES30.glUniform3f(bhProg.uniform("uCamUp"), up.x.toFloat(), up.y.toFloat(), up.z.toFloat())
-        GLES30.glUniform1f(bhProg.uniform("uBillboardRadius"), renderRadius * 4.8f)
-        GLES30.glUniform1f(bhProg.uniform("uTime"), simTimeAccum)
-        GLES30.glUniform3f(bhProg.uniform("uPrimaryColor"), pRgb[0], pRgb[1], pRgb[2])
-        GLES30.glUniform3f(bhProg.uniform("uSecondaryColor"), sRgb[0], sRgb[1], sRgb[2])
-        GLES30.glUniform1f(bhProg.uniform("uDiskTilt"), 0.28f)
-        GLES30.glUniform1i(bhProg.uniform("uQuality"), graphicsSettings.blackHoleLensingQuality)
-        quadMesh.draw()
-
-        GLES30.glDepthMask(true)
         GLES30.glEnable(GLES30.GL_CULL_FACE)
+        GLES30.glCullFace(GLES30.GL_FRONT)
+        GLES30.glDepthMask(false)
+        GLES30.glEnable(GLES30.GL_BLEND)
+        GLES30.glBlendFunc(GLES30.GL_SRC_ALPHA, GLES30.GL_ONE_MINUS_SRC_ALPHA)
+
+        if (bhProg.use()) {
+            GLES30.glUniformMatrix4fv(bhProg.uniform("uModelMatrix"), 1, false, modelMatrix, 0)
+            GLES30.glUniformMatrix4fv(bhProg.uniform("uViewProjMatrix"), 1, false, vpMatrix, 0)
+            GLES30.glUniform3f(bhProg.uniform("uCamRelativePos"), camRelX, camRelY, camRelZ)
+            GLES30.glUniform1f(bhProg.uniform("uBoundFactor"), boundFactor)
+            GLES30.glUniform1f(bhProg.uniform("uTime"), simTimeAccum)
+            GLES30.glUniform1f(bhProg.uniform("uRsRender"), renderRadius)
+            GLES30.glUniform3f(bhProg.uniform("uPrimaryColor"), pRgb[0], pRgb[1], pRgb[2])
+            GLES30.glUniform3f(bhProg.uniform("uSecondaryColor"), sRgb[0], sRgb[1], sRgb[2])
+            GLES30.glUniform3f(
+                bhProg.uniform("uDiskNormal"),
+                diskNormal.x.toFloat(),
+                diskNormal.y.toFloat(),
+                diskNormal.z.toFloat()
+            )
+            GLES30.glUniform3f(
+                bhProg.uniform("uDiskRight"),
+                diskRight.x.toFloat(),
+                diskRight.y.toFloat(),
+                diskRight.z.toFloat()
+            )
+            GLES30.glUniform3f(
+                bhProg.uniform("uDiskFwd"),
+                diskFwd.x.toFloat(),
+                diskFwd.y.toFloat(),
+                diskFwd.z.toFloat()
+            )
+            GLES30.glActiveTexture(GLES30.GL_TEXTURE0)
+            GLES30.glBindTexture(
+                GLES30.GL_TEXTURE_2D,
+                if (bgTexBound) bgSnapshotFbo.colorTexId else 0
+            )
+            GLES30.glUniform1i(bhProg.uniform("uBgTex"), 0)
+            GLES30.glUniform1f(bhProg.uniform("uHasBgTex"), if (bgTexBound) 1f else 0f)
+            GLES30.glUniform1i(bhProg.uniform("uSteps"), geodesicSteps)
+            GLES30.glUniform1i(
+                bhProg.uniform("uDopplerEnabled"),
+                if (graphicsSettings.blackHoleLensingQuality >= 2) 1 else 0
+            )
+            sphereMesh.draw()
+        }
+
+        GLES30.glActiveTexture(GLES30.GL_TEXTURE0)
+        GLES30.glBindTexture(GLES30.GL_TEXTURE_2D, 0)
+        GLES30.glCullFace(GLES30.GL_BACK)
+        GLES30.glDepthMask(true)
     }
 
     private fun computeScreenMarkers(

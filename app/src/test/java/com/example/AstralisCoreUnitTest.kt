@@ -280,8 +280,14 @@ class AstralisCoreUnitTest {
             com.example.renderer.ShaderSources.ATMO_FRAG,
             com.example.renderer.ShaderSources.RING_VERT,
             com.example.renderer.ShaderSources.RING_FRAG,
+            com.example.renderer.ShaderSources.BLACKHOLE_VERT,
+            com.example.renderer.ShaderSources.BLACKHOLE_FRAG,
             com.example.renderer.ShaderSources.STAR_VERT,
             com.example.renderer.ShaderSources.STAR_FRAG,
+            com.example.renderer.ShaderSources.DEEP_SKY_VOL_VERT,
+            com.example.renderer.ShaderSources.DEEP_SKY_VOL_FRAG,
+            com.example.renderer.ShaderSources.GALAXY_VERT,
+            com.example.renderer.ShaderSources.GALAXY_FRAG,
             com.example.renderer.ShaderSources.BLOOM_QUAD_VERT,
             com.example.renderer.ShaderSources.BLOOM_BRIGHT_FRAG,
             com.example.renderer.ShaderSources.BLOOM_BLUR_FRAG,
@@ -293,5 +299,32 @@ class AstralisCoreUnitTest {
         assertTrue(com.example.renderer.ShaderSources.RING_VERT.contains("uRingInner"))
         assertTrue(com.example.renderer.ShaderSources.RING_VERT.contains("uRingOuter"))
         assertTrue(com.example.renderer.ShaderSources.ATMO_FRAG.contains("uRimFalloff"))
+        assertTrue(com.example.renderer.ShaderSources.BLACKHOLE_VERT.contains("uBoundFactor"))
+        assertTrue(com.example.renderer.ShaderSources.BLACKHOLE_FRAG.contains("uBgTex"))
+        assertTrue(com.example.renderer.ShaderSources.BLACKHOLE_FRAG.contains("uSteps"))
+        assertTrue(com.example.renderer.ShaderSources.BLACKHOLE_FRAG.contains("uDiskNormal"))
+        assertTrue(com.example.renderer.ShaderSources.DEEP_SKY_VOL_FRAG.contains("uVolSteps"))
+        assertTrue(com.example.renderer.ShaderSources.DEEP_SKY_VOL_FRAG.contains("uDeepStyle"))
+        assertTrue(com.example.renderer.ShaderSources.GALAXY_VERT.contains("aKind"))
+    }
+
+    @Test
+    fun deepSkyCloudFactory_buildsValidParticleMeshAcrossStyles() {
+        val spiral = com.example.renderer.DeepSkyCloudFactory.buildForStyle(
+            style = com.example.core.astronomy.VisualStyle.GALAXY_SPIRAL,
+            primaryHex = 0x93C5FD,
+            secondaryHex = 0xFDE68A,
+            seed = 42L,
+            particleCount = 300
+        )
+        val cluster = com.example.renderer.DeepSkyCloudFactory.buildForStyle(
+            style = com.example.core.astronomy.VisualStyle.STAR_CLUSTER,
+            primaryHex = 0xFEF08A,
+            secondaryHex = 0xBAE6FD,
+            seed = 99L,
+            particleCount = 240
+        )
+        assertEquals(300, spiral.vertexCount)
+        assertEquals(240, cluster.vertexCount)
     }
 }
