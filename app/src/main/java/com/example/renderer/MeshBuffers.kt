@@ -41,8 +41,9 @@ class SphereMesh(stacks: Int = 48, slices: Int = 64) {
                 val b = ((i + 1) * row + j).toShort()
                 val c = ((i + 1) * row + j + 1).toShort()
                 val d = (i * row + j + 1).toShort()
-                indices.add(a); indices.add(b); indices.add(d)
-                indices.add(b); indices.add(c); indices.add(d)
+                // Counter-clockwise outward winding: (d - a) x (b - a) points along outward normal
+                indices.add(a); indices.add(d); indices.add(b)
+                indices.add(d); indices.add(c); indices.add(b)
             }
         }
         indexCount = indices.size

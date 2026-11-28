@@ -182,7 +182,7 @@ class UniverseRenderer(
         galaxyProg = GlProgram(ShaderSources.GALAXY_VERT, ShaderSources.GALAXY_FRAG)
         lineProg = GlProgram(ShaderSources.LINE_VERT, ShaderSources.LINE_FRAG)
 
-        sphereMesh = SphereMesh(stacks = 44, slices = 60)
+        sphereMesh = SphereMesh(stacks = 72, slices = 96)
         ringMesh = RingMesh()
         quadMesh = QuadMesh()
         lineBatch = DynamicLineBatch(maxVertices = 8192)
@@ -233,18 +233,21 @@ class UniverseRenderer(
             resolvedWorldCoords[obj.id] = OrbitalMechanics.resolveWorldCoord(obj, lookup, j2000)
         }
 
-        // Determine nearest body & focused body for adaptive speed and depth normalization
+        // Determine nearest solid body & focused body for adaptive speed and surface collision skimming
         var nearestObj: AstronomicalObject? = null
+        var nearestWorldCoord: CosmicCoord? = null
         var nearestSurfaceDistKm = Double.MAX_VALUE
         for (obj in allActive) {
+            if (isDeepSkyVolume(obj.type)) continue
             val wCoord = resolvedWorldCoords[obj.id] ?: continue
             val dKm = camera.coord.distanceKmTo(wCoord) - obj.radiusKm
             if (dKm < nearestSurfaceDistKm) {
                 nearestSurfaceDistKm = dKm
                 nearestObj = obj
+                nearestWorldCoord = wCoord
             }
         }
-        val safeNearestSurfaceKm = max(nearestSurfaceDistKm, 0.05)
+        val safeNearestSurfaceKm = max(nearestSurfaceDistKm, 0.5)
 
         // Update Fast Travel or Camera
         var ftState = FastTravelState()
@@ -255,7 +258,7 @@ class UniverseRenderer(
         } else {
             val focusObj = lookup[camera.focusObjectId] ?: lookup[selectedObjectId]
             val focusCoord = focusObj?.let { resolvedWorldCoords[it.id] ?: it.baseCoord }
-            camera.update(dt, focusObj, focusCoord, safeNearestSurfaceKm)
+            camera.update(dt, focusObj, focusCoord, nearestObj, nearestWorldCoord, safeNearestSurfaceKm)
         }
 
         // Render setup
@@ -289,7 +292,7 @@ class UniverseRenderer(
         GLES30.glBlendFunc(GLES30.GL_SRC_ALPHA, GLES30.GL_ONE_MINUS_SRC_ALPHA)
 
         // Adaptive unit scale anchored to camera altitude so close surfaces have crystal depth precision
-        val unitKm = max(safeNearestSurfaceKm * 0.04, 0.5)
+        val unitKm = max(safeNearestSurfaceKm * 0.04, 0.25)
         Matrix.perspectiveM(projMatrix, 0, 54f, aspect, 0.02f, 32000f)
         Matrix.multiplyMM(vpMatrix, 0, projMatrix, 0, viewMatrix, 0)
 

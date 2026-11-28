@@ -38,6 +38,8 @@ import androidx.compose.material.icons.filled.Bookmarks
 import androidx.compose.material.icons.filled.CameraAlt
 import androidx.compose.material.icons.filled.Close
 import androidx.compose.material.icons.filled.FastForward
+import androidx.compose.material.icons.filled.FastRewind
+import androidx.compose.material.icons.filled.FlightLand
 import androidx.compose.material.icons.filled.Info
 import androidx.compose.material.icons.filled.Pause
 import androidx.compose.material.icons.filled.PlayArrow
@@ -212,6 +214,7 @@ fun AstralisScreen(
                                     liveDistanceText = state.telemetry.focusDistanceText,
                                     onFlyTo = { viewModel.flyToObject(it) },
                                     onOrbit = { viewModel.focusAndOrbitObject(it) },
+                                    onLand = { viewModel.landOnObject(it) },
                                     onBookmark = { viewModel.saveCurrentBookmark() },
                                     onSelectChild = { viewModel.flyToObject(it) },
                                     onClose = { viewModel.setActivePanel(ActivePanel.NONE) },
@@ -296,9 +299,20 @@ fun AstralisScreen(
                             if (state.settings.controls.showRollControls) {
                                 Spacer(Modifier.width(10.dp))
                                 RollControlsCluster(
+                                    cruiseDirection = state.cruiseDirection,
+                                    canLand = state.selectedObject?.let { obj ->
+                                        obj.type == com.example.core.astronomy.ObjectType.PLANET ||
+                                            obj.type == com.example.core.astronomy.ObjectType.DWARF_PLANET ||
+                                            obj.type == com.example.core.astronomy.ObjectType.MOON ||
+                                            obj.type == com.example.core.astronomy.ObjectType.EXOPLANET ||
+                                            obj.type == com.example.core.astronomy.ObjectType.ASTEROID ||
+                                            obj.type == com.example.core.astronomy.ObjectType.COMET
+                                    } ?: false,
                                     onRollLeft = { viewModel.camera.addLookRotation(0.0, 0.0, -0.05) },
                                     onRollRight = { viewModel.camera.addLookRotation(0.0, 0.0, 0.05) },
-                                    onReversePulse = { viewModel.setFlightThrottle(-0.6, 0.0) },
+                                    onToggleForwardCruise = { viewModel.toggleCruise(1) },
+                                    onToggleReverseCruise = { viewModel.toggleCruise(-1) },
+                                    onLand = { state.selectedObject?.let { viewModel.landOnObject(it) } },
                                     onStop = { viewModel.stopFlight() }
                                 )
                             }
@@ -675,9 +689,13 @@ private fun FastTravelBanner(
 
 @Composable
 private fun RollControlsCluster(
+    cruiseDirection: Int,
+    canLand: Boolean,
     onRollLeft: () -> Unit,
     onRollRight: () -> Unit,
-    onReversePulse: () -> Unit,
+    onToggleForwardCruise: () -> Unit,
+    onToggleReverseCruise: () -> Unit,
+    onLand: () -> Unit,
     onStop: () -> Unit
 ) {
     Surface(
@@ -692,8 +710,33 @@ private fun RollControlsCluster(
             IconButton(onClick = onRollRight, modifier = Modifier.size(44.dp)) {
                 Icon(Icons.Default.RotateRight, contentDescription = "Roll right", tint = TextPrimary)
             }
-            IconButton(onClick = onReversePulse, modifier = Modifier.size(44.dp)) {
-                Icon(Icons.Default.FastForward, contentDescription = "Reverse thrust", tint = AmberStar)
+            IconButton(
+                onClick = onToggleReverseCruise,
+                modifier = Modifier.size(44.dp).testTag("reverse_cruise_button")
+            ) {
+                Icon(
+                    Icons.Default.FastRewind,
+                    contentDescription = "Reverse cruise",
+                    tint = if (cruiseDirection < 0) AmberStar else TextSecondary
+                )
+            }
+            IconButton(
+                onClick = onToggleForwardCruise,
+                modifier = Modifier.size(44.dp).testTag("forward_cruise_button")
+            ) {
+                Icon(
+                    Icons.Default.FastForward,
+                    contentDescription = "Forward cruise",
+                    tint = if (cruiseDirection > 0) CyanTelemetry else TextPrimary
+                )
+            }
+            if (canLand) {
+                IconButton(
+                    onClick = onLand,
+                    modifier = Modifier.size(44.dp).testTag("hud_land_button")
+                ) {
+                    Icon(Icons.Default.FlightLand, contentDescription = "Land on surface", tint = CyanTelemetry)
+                }
             }
             IconButton(onClick = onStop, modifier = Modifier.size(44.dp)) {
                 Icon(Icons.Default.Stop, contentDescription = "All stop", tint = CrimsonAlert)

@@ -23,6 +23,7 @@ import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.BookmarkAdd
 import androidx.compose.material.icons.filled.CenterFocusStrong
 import androidx.compose.material.icons.filled.Close
+import androidx.compose.material.icons.filled.FlightLand
 import androidx.compose.material.icons.filled.RocketLaunch
 import androidx.compose.material3.Button
 import androidx.compose.material3.ButtonDefaults
@@ -66,6 +67,7 @@ fun ObjectInspectorPanel(
     liveDistanceText: String,
     onFlyTo: (AstronomicalObject) -> Unit,
     onOrbit: (AstronomicalObject) -> Unit,
+    onLand: (AstronomicalObject) -> Unit,
     onBookmark: () -> Unit,
     onSelectChild: (AstronomicalObject) -> Unit,
     onClose: () -> Unit,
@@ -195,6 +197,27 @@ fun ObjectInspectorPanel(
                     border = BorderStroke(1.dp, CosmicBorder)
                 ) {
                     Icon(Icons.Default.BookmarkAdd, contentDescription = "Bookmark object", modifier = Modifier.size(18.dp), tint = AmberStar)
+                }
+            }
+
+            val isLandable = obj.type == ObjectType.PLANET ||
+                obj.type == ObjectType.DWARF_PLANET ||
+                obj.type == ObjectType.MOON ||
+                obj.type == ObjectType.EXOPLANET ||
+                obj.type == ObjectType.ASTEROID ||
+                obj.type == ObjectType.COMET
+            if (isLandable) {
+                OutlinedButton(
+                    onClick = { onLand(obj) },
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .testTag("inspector_land_button"),
+                    shape = RoundedCornerShape(4.dp),
+                    border = BorderStroke(1.dp, CyanTelemetry)
+                ) {
+                    Icon(Icons.Default.FlightLand, contentDescription = null, modifier = Modifier.size(16.dp), tint = CyanTelemetry)
+                    Spacer(Modifier.width(8.dp))
+                    Text("Descend & Land on Surface", style = MaterialTheme.typography.titleSmall, color = CyanTelemetry)
                 }
             }
 

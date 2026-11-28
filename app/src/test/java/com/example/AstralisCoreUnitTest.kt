@@ -100,4 +100,85 @@ class AstralisCoreUnitTest {
         assertEquals(CameraMode.ORBIT, camera.mode)
         assertEquals(andromeda.id, camera.focusObjectId)
     }
+
+    @Test
+    fun landOnObject_placesCameraAtLowSunlitHorizonInFreeFlight() {
+        val lookup = SolarSystemCatalog.objects.associateBy { it.id }
+        val earth = lookup["sol_earth"]!!
+        val sun = lookup["sol_sun"]!!
+        val earthCoord = OrbitalMechanics.resolveWorldCoord(earth, lookup, 0.0)
+        val sunCoord = OrbitalMechanics.resolveWorldCoord(sun, lookup, 0.0)
+
+        val camera = UniverseCamera()
+        camera.initializeAtEarth(earthCoord, sunCoord)
+        camera.landOnObject(earth, earthCoord, sunCoord)
+
+        assertEquals(CameraMode.FREE_FLIGHT, camera.mode)
+        val distFromCenterKm = camera.coord.distanceKmTo(earthCoord)
+        val altitudeKm = distFromCenterKm - earth.radiusKm
+        assertTrue("Landing altitude ($altitudeKm km) should be just above Earth surface", altitudeKm in 2.0..30.0)
+
+        val radialOut = camera.coord.deltaKmFrom(earthCoord).normalized()
+        val toSun = sunCoord.deltaKmFrom(earthCoord).normalized()
+        assertTrue("Landing site should be on sunlit hemisphere", radialOut.dot(toSun) > 0.0)
+        assertTrue("Camera up should align with local surface normal", camera.orientation.up().dot(radialOut) > 0.9)
+    }
+
+    @Test
+    fun freeFlight_skimsSurfaceInsteadOfClippingInsidePlanet() {
+        val lookup = SolarSystemCatalog.objects.associateBy { it.id }
+        val earth = lookup["sol_earth"]!!
+        val sun = lookup["sol_sun"]!!
+        val earthCoord = OrbitalMechanics.resolveWorldCoord(earth, lookup, 0.0)
+        val sunCoord = OrbitalMechanics.resolveWorldCoord(sun, lookup, 0.0)
+
+        val camera = UniverseCamera()
+        camera.initializeAtEarth(earthCoord, sunCoord)
+        camera.switchMode(CameraMode.FREE_FLIGHT, earthCoord, earth)
+
+        // Aim directly into the center of Earth and apply full forward throttle
+        val inwardDir = earthCoord.deltaKmFrom(camera.coord).normalized()
+        camera.orientation = com.example.core.math.Quatd.lookAt(inwardDir, Vec3d.UNIT_Y)
+        camera.throttleForward = 1.0
+
+        for (step in 0 until 200) {
+            val alt = (camera.coord.distanceKmTo(earthCoord) - earth.radiusKm).coerceAtLeast(0.5)
+            camera.update(0.03, earth, earthCoord, earth, earthCoord, alt)
+        }
+
+        val finalDistKm = camera.coord.distanceKmTo(earthCoord)
+        assertTrue(
+            "Camera ($finalDistKm km) must remain outside Earth radius (${earth.radiusKm} km)",
+            finalDistKm >= earth.radiusKm + 1.0
+        )
+    }
+
+    @Test
+    fun sphereMeshWinding_producesOutwardNormals() {
+        val stacks = 16
+        val slices = 24
+        val verts = ArrayList<Vec3d>((stacks + 1) * (slices + 1))
+        for (i in 0..stacks) {
+            val phi = kotlin.math.PI * i / stacks
+            val y = kotlin.math.cos(phi)
+            val sinPhi = kotlin.math.sin(phi)
+            for (j in 0..slices) {
+                val theta = 2.0 * kotlin.math.PI * j / slices
+                verts.add(Vec3d(sinPhi * kotlin.math.cos(theta), y, sinPhi * kotlin.math.sin(theta)))
+            }
+        }
+        val row = slices + 1
+        for (i in 1 until stacks - 1) {
+            for (j in 0 until slices) {
+                val a = verts[i * row + j]
+                val b = verts[(i + 1) * row + j]
+                val c = verts[(i + 1) * row + j + 1]
+                val d = verts[i * row + j + 1]
+                val n1 = (d - a).cross(b - a)
+                val n2 = (c - d).cross(b - d)
+                assertTrue("Triangle 1 normal must point outward", n1.dot(a) > 0.0)
+                assertTrue("Triangle 2 normal must point outward", n2.dot(d) > 0.0)
+            }
+        }
+    }
 }

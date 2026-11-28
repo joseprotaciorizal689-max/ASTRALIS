@@ -1,13 +1,13 @@
 package com.example.simulation
 
 import com.example.core.astronomy.AstronomicalObject
+import com.example.core.astronomy.ObjectType
 import com.example.core.math.CosmicConstants
 import com.example.core.math.CosmicCoord
 import com.example.core.math.Quatd
 import com.example.core.math.Vec3d
 import kotlin.math.exp
 import kotlin.math.max
-import kotlin.math.pow
 
 enum class CameraMode(val label: String) {
     ORBIT("Orbit"),
@@ -16,8 +16,8 @@ enum class CameraMode(val label: String) {
 }
 
 enum class SpeedUnitPreset(val label: String, val kmPerSec: Double) {
-    WALK_DRONE("1 km/s", 1.0),
-    ORBITAL("100 km/s", 100.0),
+    SURFACE_GLIDE("20 km/s", 20.0),
+    ORBITAL("250 km/s", 250.0),
     PLANETARY("10 Mm/s", 10_000.0),
     LIGHT_SPEED("1 c", 299_792.458),
     AU_PER_SEC("1 AU/s", CosmicConstants.KM_PER_AU),
@@ -28,7 +28,7 @@ enum class SpeedUnitPreset(val label: String, val kmPerSec: Double) {
 
 /**
  * 6-DOF + Orbit astronomical camera operating strictly in double-precision hierarchical CosmicCoord.
- * Provides exponential damping, inertia, adaptive velocity scaling, and seamless mode transitions.
+ * Includes planetary surface collision skimming, smooth exponential damping, and horizon landing alignment.
  */
 class UniverseCamera {
     var mode: CameraMode = CameraMode.ORBIT
@@ -38,21 +38,18 @@ class UniverseCamera {
     var focusObjectId: String = "sol_earth"
     var orbitDistanceKm: Double = 6_371.0 * 2.85
 
-    // Target values for smooth interpolation / damping
     private var targetOrbitDistanceKm: Double = orbitDistanceKm
     private var angularVelYaw: Double = 0.0
     private var angularVelPitch: Double = 0.0
     private var angularVelRoll: Double = 0.0
 
-    // Free flight velocity and throttle
     var maxCruiseSpeedKmPerSec: Double = 2500.0
     var autoScaleSpeed: Boolean = true
-    var throttleForward: Double = 0.0 // -1..1
-    var throttleStrafe: Double = 0.0  // -1..1
-    var throttleVertical: Double = 0.0 // -1..1
+    var throttleForward: Double = 0.0
+    var throttleStrafe: Double = 0.0
+    var throttleVertical: Double = 0.0
     var currentVelocityKmPerSec: Vec3d = Vec3d.ZERO
 
-    // Track previous focus world position so orbiting follows moving planets smoothly
     private var lastFocusWorldCoord: CosmicCoord? = null
 
     fun initializeAtEarth(earthWorldCoord: CosmicCoord, sunWorldCoord: CosmicCoord) {
@@ -60,7 +57,6 @@ class UniverseCamera {
         mode = CameraMode.ORBIT
         orbitDistanceKm = 6_371.0 * 2.75
         targetOrbitDistanceKm = orbitDistanceKm
-        // Position camera at ~35 deg phase angle from Sun to show sunlit oceans + night city lights terminator
         val toSun = (sunWorldCoord.deltaKmFrom(earthWorldCoord)).normalized()
         val side = Vec3d.UNIT_Y.cross(toSun).normalized()
         val camOffsetDir = (toSun * 0.58 + side * 0.78 + Vec3d(0.0, 0.24, 0.0)).normalized()
@@ -74,7 +70,7 @@ class UniverseCamera {
         if (enterOrbit) {
             mode = CameraMode.ORBIT
         }
-        val minOrbit = max(obj.radiusKm * 1.005, 0.05)
+        val minOrbit = minSurfaceRadiusKm(obj)
         val idealOrbit = (obj.radiusKm * 3.1).coerceAtLeast(minOrbit)
         orbitDistanceKm = idealOrbit
         targetOrbitDistanceKm = idealOrbit
@@ -91,11 +87,58 @@ class UniverseCamera {
         currentVelocityKmPerSec = Vec3d.ZERO
     }
 
-    fun switchMode(newMode: CameraMode, focusWorldCoord: CosmicCoord?) {
+    /**
+     * Descends smoothly onto the sunlit hemisphere of [obj] at low atmospheric / surface hover altitude
+     * looking across the horizon, ready for surface flight exploration.
+     */
+    fun landOnObject(
+        obj: AstronomicalObject,
+        objWorldCoord: CosmicCoord,
+        sunWorldCoord: CosmicCoord
+    ) {
+        focusObjectId = obj.id
+        mode = CameraMode.FREE_FLIGHT
+        stopMovement()
+        angularVelYaw = 0.0
+        angularVelPitch = 0.0
+        angularVelRoll = 0.0
+
+        val currentDir = coord.deltaKmFrom(objWorldCoord)
+        val sunDir = sunWorldCoord.deltaKmFrom(objWorldCoord).let {
+            if (it.lengthSquared() > 1e-6) it.normalized() else Vec3d(0.6, 0.4, 0.6).normalized()
+        }
+        // Choose sunlit landing spot near current side if illuminated, else sunlit terminator region
+        val upNormal = if (currentDir.lengthSquared() > 1e-6 && currentDir.normalized().dot(sunDir) > 0.15) {
+            currentDir.normalized()
+        } else {
+            (sunDir * 0.8 + Vec3d(0.2, 0.45, 0.2)).normalized()
+        }
+
+        val hoverAltitudeKm = when (obj.visualStyle) {
+            com.example.core.astronomy.VisualStyle.JUPITER_BANDED,
+            com.example.core.astronomy.VisualStyle.SATURN_BANDED,
+            com.example.core.astronomy.VisualStyle.URANUS_ICE,
+            com.example.core.astronomy.VisualStyle.NEPTUNE_STORM -> max(obj.radiusKm * 0.008, 120.0)
+            else -> max(obj.radiusKm * 0.0022, 2.5)
+        }
+        val landingRadiusKm = obj.radiusKm + hoverAltitudeKm
+        coord = objWorldCoord.offsetByKm(upNormal * landingRadiusKm)
+
+        // Look slightly downward toward the horizon along surface tangent
+        val tangent = Vec3d.UNIT_Y.cross(upNormal).let {
+            if (it.lengthSquared() > 1e-6) it.normalized() else Vec3d.UNIT_X.cross(upNormal).normalized()
+        }
+        val horizonLook = (tangent * 0.96 - upNormal * 0.22).normalized()
+        orientation = Quatd.lookAt(horizonLook, upNormal)
+        lastFocusWorldCoord = objWorldCoord
+    }
+
+    fun switchMode(newMode: CameraMode, focusWorldCoord: CosmicCoord?, focusObj: AstronomicalObject? = null) {
         if (mode == newMode) return
         mode = newMode
         if (newMode == CameraMode.ORBIT && focusWorldCoord != null) {
-            val dKm = coord.deltaKmFrom(focusWorldCoord).length().coerceAtLeast(1.0)
+            val minAllowed = focusObj?.let { minSurfaceRadiusKm(it) } ?: 1.0
+            val dKm = coord.deltaKmFrom(focusWorldCoord).length().coerceAtLeast(minAllowed)
             orbitDistanceKm = dKm
             targetOrbitDistanceKm = dKm
             lastFocusWorldCoord = focusWorldCoord
@@ -114,10 +157,12 @@ class UniverseCamera {
 
     fun applyZoom(zoomFactor: Double, minRadiusKm: Double) {
         if (mode == CameraMode.ORBIT) {
-            val minAllowed = max(minRadiusKm * 1.0015, 0.02) // Allows descending deeply into atmosphere!
-            targetOrbitDistanceKm = (targetOrbitDistanceKm * zoomFactor).coerceIn(minAllowed, CosmicConstants.KM_PER_LY * 50_000_000_000.0)
+            val minAllowed = minRadiusKm + max(minRadiusKm * 0.0012, 0.5)
+            targetOrbitDistanceKm = (targetOrbitDistanceKm * zoomFactor).coerceIn(
+                minAllowed,
+                CosmicConstants.KM_PER_LY * 50_000_000_000.0
+            )
         } else if (mode == CameraMode.FREE_FLIGHT) {
-            // In free flight, pinch-zoom nudges forward/backward along view axis scaled to speed
             val stepKm = maxCruiseSpeedKmPerSec * 0.25 * (1.0 - zoomFactor)
             coord = coord.offsetByKm(orientation.forward() * stepKm)
         }
@@ -125,7 +170,7 @@ class UniverseCamera {
 
     fun multiplySpeed(factor: Double) {
         autoScaleSpeed = false
-        maxCruiseSpeedKmPerSec = (maxCruiseSpeedKmPerSec * factor).coerceIn(0.01, CosmicConstants.KM_PER_LY * 5.0e8)
+        maxCruiseSpeedKmPerSec = (maxCruiseSpeedKmPerSec * factor).coerceIn(0.05, CosmicConstants.KM_PER_LY * 5.0e8)
     }
 
     fun setSpeedPreset(preset: SpeedUnitPreset) {
@@ -140,15 +185,20 @@ class UniverseCamera {
         currentVelocityKmPerSec = Vec3d.ZERO
     }
 
+    private fun minSurfaceRadiusKm(obj: AstronomicalObject): Double {
+        return obj.radiusKm + max(obj.radiusKm * 0.0012, 0.8)
+    }
+
     fun update(
         dtSeconds: Double,
         focusObj: AstronomicalObject?,
         focusWorldCoord: CosmicCoord?,
-        nearestDistanceKm: Double
+        nearestObj: AstronomicalObject?,
+        nearestWorldCoord: CosmicCoord?,
+        nearestSurfaceDistKm: Double
     ) {
         val dt = dtSeconds.coerceIn(0.001, 0.05)
 
-        // Apply angular inertia and damping
         val rotDamping = exp(-10.0 * dt)
         val yawStep = angularVelYaw * dt
         val pitchStep = angularVelPitch * dt
@@ -158,7 +208,6 @@ class UniverseCamera {
         angularVelRoll *= rotDamping
 
         if (mode == CameraMode.ORBIT && focusWorldCoord != null) {
-            // Follow moving planet/moon smoothly
             val prevFocus = lastFocusWorldCoord
             if (prevFocus != null) {
                 val focusDeltaKm = focusWorldCoord.deltaKmFrom(prevFocus)
@@ -168,7 +217,6 @@ class UniverseCamera {
             }
             lastFocusWorldCoord = focusWorldCoord
 
-            // Orbit around focus point using camera's local up and right axes
             val localUp = orientation.up()
             val localRight = orientation.right()
             val localFwd = orientation.forward()
@@ -176,30 +224,26 @@ class UniverseCamera {
             val qPitch = Quatd.fromAxisAngle(localRight, -pitchStep)
             val qRoll = Quatd.fromAxisAngle(localFwd, rollStep)
             val rotDelta = (qRoll * qYaw * qPitch).normalized()
-
             orientation = (rotDelta * orientation).normalized()
 
-            // Smooth exponential zoom interpolation
-            val minAllowed = max((focusObj?.radiusKm ?: 100.0) * 1.0015, 0.02)
+            val minAllowed = focusObj?.let { minSurfaceRadiusKm(it) } ?: 1.0
             targetOrbitDistanceKm = targetOrbitDistanceKm.coerceAtLeast(minAllowed)
             val zoomLerp = 1.0 - exp(-12.0 * dt)
             orbitDistanceKm += (targetOrbitDistanceKm - orbitDistanceKm) * zoomLerp
 
-            // Recompute camera coordinate strictly relative to focus center
             val camDirFromFocus = -orientation.forward()
             coord = focusWorldCoord.offsetByKm(camDirFromFocus * orbitDistanceKm)
             currentVelocityKmPerSec = Vec3d.ZERO
         } else if (mode == CameraMode.FREE_FLIGHT) {
-            // 6-DOF local rotation
             val qYaw = Quatd.fromAxisAngle(orientation.up(), -yawStep)
             val qPitch = Quatd.fromAxisAngle(orientation.right(), -pitchStep)
             val qRoll = Quatd.fromAxisAngle(orientation.forward(), rollStep)
             orientation = (qRoll * qYaw * qPitch).normalized()
 
             if (autoScaleSpeed) {
-                // SpaceEngine signature: speed automatically scales with altitude/distance to nearest body!
-                val safeDist = nearestDistanceKm.coerceAtLeast(1.0)
-                maxCruiseSpeedKmPerSec = (safeDist * 0.45).coerceIn(0.5, CosmicConstants.KM_PER_LY * 2.0e8)
+                val safeAlt = nearestSurfaceDistKm.coerceAtLeast(1.0)
+                val bodyRef = (nearestObj?.radiusKm ?: 100.0) * 0.002
+                maxCruiseSpeedKmPerSec = max(safeAlt * 0.85, bodyRef).coerceIn(2.0, CosmicConstants.KM_PER_LY * 2.0e8)
             }
 
             val desiredDir = orientation.forward() * throttleForward +
@@ -212,6 +256,27 @@ class UniverseCamera {
 
             if (currentVelocityKmPerSec.lengthSquared() > 1e-12) {
                 coord = coord.offsetByKm(currentVelocityKmPerSec * dt)
+            }
+
+            // Enforce solid-body surface clearance so Free Flight skims terrain instead of clipping inside!
+            if (nearestObj != null && nearestWorldCoord != null &&
+                nearestObj.type != com.example.core.astronomy.ObjectType.GALAXY &&
+                nearestObj.type != com.example.core.astronomy.ObjectType.NEBULA &&
+                nearestObj.type != com.example.core.astronomy.ObjectType.STAR_CLUSTER &&
+                nearestObj.type != com.example.core.astronomy.ObjectType.COSMIC_STRUCTURE &&
+                nearestObj.type != com.example.core.astronomy.ObjectType.GALAXY_CLUSTER
+            ) {
+                val minRadius = minSurfaceRadiusKm(nearestObj)
+                val deltaFromBody = coord.deltaKmFrom(nearestWorldCoord)
+                val distFromCenter = deltaFromBody.length()
+                if (distFromCenter < minRadius) {
+                    val radialOut = if (distFromCenter > 1e-6) deltaFromBody / distFromCenter else Vec3d.UNIT_Y
+                    coord = nearestWorldCoord.offsetByKm(radialOut * minRadius)
+                    val inwardSpeed = currentVelocityKmPerSec.dot(radialOut)
+                    if (inwardSpeed < 0.0) {
+                        currentVelocityKmPerSec -= radialOut * inwardSpeed
+                    }
+                }
             }
             lastFocusWorldCoord = focusWorldCoord
         }

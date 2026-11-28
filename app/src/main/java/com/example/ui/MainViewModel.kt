@@ -69,6 +69,7 @@ data class UniverseUiState(
     val settings: AppSettings = AppSettings(),
     val hardwareProfile: DeviceHardwareProfile? = null,
     val hideAllHud: Boolean = false,
+    val cruiseDirection: Int = 0, // 0 = idle, 1 = forward cruise, -1 = reverse cruise
     val screenshotStatusMessage: String? = null,
     val lastCapturedBitmap: Bitmap? = null
 )
@@ -215,8 +216,8 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
     }
 
     fun onViewportDoubleTap(normX: Float, normY: Float) {
-        val hit = renderer.findObjectAtScreenPos(normX, normY, _uiState.value.telemetry.markers)
-        val obj = hit?.let { findObjectById(it.objectId) } ?: _uiState.value.selectedObject ?: return
+        val hit = renderer.findObjectAtScreenPos(normX, normY, _uiState.value.telemetry.markers) ?: return
+        val obj = findObjectById(hit.objectId) ?: return
         flyToObject(obj)
     }
 
@@ -225,7 +226,24 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
         selectObject(obj, openPanel = false)
         val wCoord = OrbitalMechanics.resolveWorldCoord(obj, catalogLookup, clock.j2000Days)
         camera.focusOnObject(obj, wCoord, enterOrbit = true)
-        _uiState.update { it.copy(cameraMode = camera.mode, activePanel = ActivePanel.NONE) }
+        _uiState.update { it.copy(cameraMode = camera.mode, cruiseDirection = 0, activePanel = ActivePanel.NONE) }
+    }
+
+    fun landOnObject(obj: AstronomicalObject) {
+        fastTravel.cancel(camera)
+        selectObject(obj, openPanel = false)
+        val objCoord = OrbitalMechanics.resolveWorldCoord(obj, catalogLookup, clock.j2000Days)
+        val sunObj = catalogLookup["sol_sun"]
+        val sunCoord = sunObj?.let { OrbitalMechanics.resolveWorldCoord(it, catalogLookup, clock.j2000Days) }
+            ?: CosmicCoord.ORIGIN
+        camera.landOnObject(obj, objCoord, sunCoord)
+        _uiState.update {
+            it.copy(
+                cameraMode = CameraMode.FREE_FLIGHT,
+                cruiseDirection = 0,
+                activePanel = ActivePanel.NONE
+            )
+        }
     }
 
     fun flyToObject(obj: AstronomicalObject) {
@@ -270,8 +288,9 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
         if (next == CameraMode.ORBIT && focusObj != null) {
             camera.focusObjectId = focusObj.id
         }
-        camera.switchMode(next, focusCoord)
-        _uiState.update { it.copy(cameraMode = camera.mode) }
+        camera.stopMovement()
+        camera.switchMode(next, focusCoord, focusObj)
+        _uiState.update { it.copy(cameraMode = camera.mode, cruiseDirection = 0) }
     }
 
     fun setFlightThrottle(forward: Double, strafe: Double, vertical: Double = 0.0) {
@@ -282,6 +301,21 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
         camera.throttleForward = forward * sens
         camera.throttleStrafe = strafe * sens
         camera.throttleVertical = vertical * sens
+        if (forward != 0.0 || strafe != 0.0 || vertical != 0.0) {
+            _uiState.update { it.copy(cruiseDirection = 0, cameraMode = camera.mode) }
+        }
+    }
+
+    fun toggleCruise(direction: Int) {
+        val nextDir = if (_uiState.value.cruiseDirection == direction) 0 else direction
+        if (nextDir != 0 && camera.mode != CameraMode.FREE_FLIGHT) {
+            camera.switchMode(CameraMode.FREE_FLIGHT, null)
+        }
+        val sens = _uiState.value.settings.controls.movementSensitivity.toDouble()
+        camera.throttleForward = nextDir * 0.85 * sens
+        camera.throttleStrafe = 0.0
+        camera.throttleVertical = 0.0
+        _uiState.update { it.copy(cruiseDirection = nextDir, cameraMode = camera.mode) }
     }
 
     fun multiplyFlightSpeed(factor: Double) {
@@ -311,6 +345,7 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
 
     fun stopFlight() {
         camera.stopMovement()
+        _uiState.update { it.copy(cruiseDirection = 0) }
     }
 
     fun cancelFastTravel() {

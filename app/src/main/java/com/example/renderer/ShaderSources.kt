@@ -133,9 +133,19 @@ object ShaderSources {
             float twilight = exp(-abs(ndotl) * 10.0) * 0.45;
             vec3 H = normalize(L + V);
 
+            // Micro-relief bump normal perturbation for crisp terrain close-ups
+            float h0 = fbm(p * 18.0 + seedOffset * 0.05);
+            float hx = fbm((p + vec3(0.004, 0.0, 0.0)) * 18.0 + seedOffset * 0.05);
+            float hy = fbm((p + vec3(0.0, 0.004, 0.0)) * 18.0 + seedOffset * 0.05);
+            vec3 grad = vec3(hx - h0, hy - h0, 0.0) * 14.0;
+            vec3 bumpN = normalize(N - grad);
+            float bumpNdotl = dot(bumpN, L);
+            float terrainDay = smoothstep(-0.14, 0.25, mix(ndotl, bumpNdotl, 0.45));
+
             vec3 albedo = uPrimaryColor;
             float specular = 0.0;
             vec3 nightEmissive = vec3(0.0);
+            float useBump = 0.0;
 
             if (uStyle == 0) {
                 // EARTH: continents, bathymetry oceans, polar ice, clouds & night city lights
@@ -154,6 +164,7 @@ object ShaderSources {
                     float specMask = 1.0 - iceMask;
                     specular = pow(max(dot(N, H), 0.0), 42.0) * 0.55 * specMask;
                 } else {
+                    useBump = 1.0;
                     // Land biomes: lush coastal, arid belts, alpine peaks
                     float arid = smoothstep(0.15, 0.45, 1.0 - abs(lat - 0.32) * 3.0) * smoothstep(-0.1, 0.4, snoise(p * 4.0));
                     vec3 forest = vec3(0.09, 0.29, 0.13);
@@ -248,8 +259,9 @@ object ShaderSources {
             }
 
             // Atmospheric horizon scattering tint near limb
+            float effectiveDay = mix(dayFactor, terrainDay, useBump);
             float fresnel = pow(1.0 - max(dot(N, V), 0.0), 3.2);
-            vec3 litColor = albedo * (dayFactor + 0.035) + vec3(specular * dayFactor);
+            vec3 litColor = albedo * (effectiveDay + 0.045) + vec3(specular * dayFactor);
             litColor += uAtmoColor * fresnel * (dayFactor * 0.65 + twilight);
             litColor += nightEmissive;
 
@@ -296,9 +308,12 @@ object ShaderSources {
             vec3 V = normalize(-vFragFromCam);
             vec3 L = normalize(uSunDir);
 
-            // Outer limb Rayleigh glow
+            // Outer limb Rayleigh glow from orbit, shifting to smooth overhead sky dome when inside atmosphere
             float ndotv = abs(dot(N, V));
-            float rim = pow(clamp(1.0 - ndotv, 0.0, 1.0), mix(3.2, 1.5, uAltitudeHaze));
+            float outerRim = pow(clamp(1.0 - ndotv, 0.0, 1.0), 3.2);
+            float innerSky = mix(0.32, 0.78, clamp(1.0 - ndotv, 0.0, 1.0));
+            float scatterProfile = mix(outerRim, innerSky, uAltitudeHaze);
+
             float ndotl = dot(N, L);
             float day = smoothstep(-0.32, 0.35, ndotl);
 
@@ -307,7 +322,7 @@ object ShaderSources {
             float sunset = exp(-abs(ndotl) * 5.5) * 0.55;
             vec3 scatterCol = mix(uAtmoColor, vec3(1.0, 0.52, 0.24), sunset * 0.65);
 
-            float alpha = clamp((rim * 0.85 + uAltitudeHaze * 0.38 + mie * 0.3) * day * uDensity, 0.0, 0.92);
+            float alpha = clamp((scatterProfile * 0.85 + mie * 0.3) * day * uDensity, 0.0, 0.90);
             fragColor = vec4(scatterCol * (1.1 + mie), alpha);
         }
     """
