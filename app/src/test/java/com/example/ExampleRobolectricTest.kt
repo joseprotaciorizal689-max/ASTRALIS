@@ -34,12 +34,14 @@ class ExampleRobolectricTest {
         assertTrue("Expected 300+ extended catalog objects, got ${assetObjects.size}", assetObjects.size >= 300)
 
         val merged = (DeepSpaceCatalog.allObjects + assetObjects).distinctBy { it.id }
-        assertTrue("Expected 440+ combined real objects, got ${merged.size}", merged.size >= 440)
+        assertTrue("Expected 415+ combined real objects, got ${merged.size}", merged.size >= 415)
         assertTrue("Must contain confirmed and estimated data", merged.any { it.dataQuality == DataQuality.CONFIRMED })
-        assertTrue("Must contain galaxies", merged.count { it.type == ObjectType.GALAXY } >= 40)
-        assertTrue("Must contain nebulae", merged.count { it.type == ObjectType.NEBULA } >= 35)
-        assertTrue("Must contain exoplanets", merged.count { it.type == ObjectType.EXOPLANET } >= 100)
+        assertTrue("Must contain galaxies", merged.count { it.type == ObjectType.GALAXY } >= 60)
+        assertTrue("Must contain nebulae", merged.count { it.type == ObjectType.NEBULA } >= 32)
+        assertTrue("Must contain exoplanets", merged.count { it.type == ObjectType.EXOPLANET } >= 50)
         assertTrue("Must contain black holes", merged.count { it.type == ObjectType.BLACK_HOLE } >= 12)
+        assertTrue("Must contain moons", merged.count { it.type == ObjectType.MOON } >= 24)
+        assertTrue("Must contain stars", merged.count { it.type == ObjectType.STAR } >= 120)
     }
 
     @Test

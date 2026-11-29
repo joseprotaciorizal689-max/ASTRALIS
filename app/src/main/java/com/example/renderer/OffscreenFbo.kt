@@ -22,6 +22,7 @@ class OffscreenFbo(private val label: String) {
         private set
     var isHdrHalfFloat: Boolean = false
         private set
+    private var halfFloatFallback: Boolean = false
 
     fun ensureSize(
         targetWidth: Int,
@@ -31,19 +32,21 @@ class OffscreenFbo(private val label: String) {
     ): Boolean {
         val w = targetWidth.coerceAtLeast(1)
         val h = targetHeight.coerceAtLeast(1)
+        val wantHalfFloat = preferHalfFloat && !halfFloatFallback
         if (isComplete &&
             w == width &&
             h == height &&
             withDepth == (depthRboId != 0) &&
-            preferHalfFloat == isHdrHalfFloat
+            wantHalfFloat == isHdrHalfFloat
         ) {
             return true
         }
 
-        if (preferHalfFloat && allocate(w, h, withDepth, useHalfFloat = true)) {
+        if (wantHalfFloat && allocate(w, h, withDepth, useHalfFloat = true)) {
             return true
         }
-        if (preferHalfFloat) {
+        if (wantHalfFloat) {
+            halfFloatFallback = true
             Log.w("AstralisGL", "OffscreenFbo '$label' half-float unsupported on GPU, falling back to RGBA8")
         }
         return allocate(w, h, withDepth, useHalfFloat = false)
