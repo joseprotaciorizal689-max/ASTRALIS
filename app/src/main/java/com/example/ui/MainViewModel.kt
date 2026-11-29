@@ -461,8 +461,31 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
 
     fun selectGraphicsPreset(preset: QualityPreset) {
         val rec = _uiState.value.hardwareProfile?.recommendedPreset ?: QualityPreset.MEDIUM
-        val gfx = GraphicsSettings.forPreset(preset, rec)
+        val currentGfx = _uiState.value.settings.graphics
+        val gfx = GraphicsSettings.forPreset(preset, rec).copy(
+            autoExposureEnabled = currentGfx.autoExposureEnabled,
+            manualExposureEv = currentGfx.manualExposureEv
+        )
         updateGraphicsSettings(gfx)
+    }
+
+    fun toggleAutoExposure() {
+        val current = _uiState.value.settings.graphics
+        val next = current.copy(autoExposureEnabled = !current.autoExposureEnabled)
+        renderer.graphicsSettings = next
+        _uiState.update { it.copy(settings = it.settings.copy(graphics = next)) }
+        updateGraphicsSettings(next)
+    }
+
+    fun setManualExposureEv(ev: Float) {
+        val current = _uiState.value.settings.graphics
+        val next = current.copy(
+            autoExposureEnabled = false,
+            manualExposureEv = ev.coerceIn(-2.0f, 2.0f)
+        )
+        renderer.graphicsSettings = next
+        _uiState.update { it.copy(settings = it.settings.copy(graphics = next)) }
+        updateGraphicsSettings(next)
     }
 
     fun updateGraphicsSettings(gfx: GraphicsSettings) {

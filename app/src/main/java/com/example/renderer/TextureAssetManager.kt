@@ -36,6 +36,12 @@ class TextureAssetManager(private val context: Context) {
         private set
     var starCoronaPsfTex: Int = 0
         private set
+    var earthGeophyTex: Int = 0
+        private set
+    var marsAlbedoTex: Int = 0
+        private set
+    var moonMariaTex: Int = 0
+        private set
 
     // Scientific Lookup Tables (LUTs)
     var blackHoleLensingLutTex: Int = 0
@@ -49,13 +55,16 @@ class TextureAssetManager(private val context: Context) {
         release()
         detectGpuCapabilities()
 
-        galaxySpiralTex = loadKtxTexture("textures/galaxy_spiral_dust.ktx", repeat = false)
-        galaxyEllipticalTex = loadKtxTexture("textures/galaxy_elliptical_irregular.ktx", repeat = false)
-        nebulaFilamentsTex = loadKtxTexture("textures/nebula_filaments.ktx", repeat = true)
-        planetDetailTex = loadKtxTexture("textures/planet_detail_noise.ktx", repeat = true)
-        planetCloudsTex = loadKtxTexture("textures/planet_clouds.ktx", repeat = true)
-        planetRingsTex = loadKtxTexture("textures/planet_rings.ktx", repeat = false)
-        starCoronaPsfTex = loadKtxTexture("textures/star_corona_psf.ktx", repeat = false)
+        galaxySpiralTex = loadKtxTexture("textures/galaxy_spiral_dust.ktx", repeatS = false, repeatT = false)
+        galaxyEllipticalTex = loadKtxTexture("textures/galaxy_elliptical_irregular.ktx", repeatS = false, repeatT = false)
+        nebulaFilamentsTex = loadKtxTexture("textures/nebula_filaments.ktx", repeatS = true, repeatT = true)
+        planetDetailTex = loadKtxTexture("textures/planet_detail_noise.ktx", repeatS = true, repeatT = true)
+        planetCloudsTex = loadKtxTexture("textures/planet_clouds.ktx", repeatS = true, repeatT = true)
+        planetRingsTex = loadKtxTexture("textures/planet_rings.ktx", repeatS = false, repeatT = false)
+        starCoronaPsfTex = loadKtxTexture("textures/star_corona_psf.ktx", repeatS = false, repeatT = false)
+        earthGeophyTex = loadKtxTexture("textures/earth_geophy_map.ktx", repeatS = true, repeatT = false)
+        marsAlbedoTex = loadKtxTexture("textures/mars_albedo_topo.ktx", repeatS = true, repeatT = false)
+        moonMariaTex = loadKtxTexture("textures/moon_maria_topo.ktx", repeatS = true, repeatT = false)
 
         blackHoleLensingLutTex = loadLutTexture("luts/blackhole_lensing.bin")
         atmoOpticalDepthLutTex = loadLutTexture("luts/atmo_optical_depth.bin")
@@ -81,7 +90,7 @@ class TextureAssetManager(private val context: Context) {
         )
     }
 
-    private fun loadKtxTexture(assetPath: String, repeat: Boolean): Int {
+    private fun loadKtxTexture(assetPath: String, repeatS: Boolean, repeatT: Boolean): Int {
         val ktx = runCatching {
             context.assets.open(assetPath).use { Etc2KtxCodec.readKtx(it) }
         }.getOrNull()
@@ -95,9 +104,10 @@ class TextureAssetManager(private val context: Context) {
         val texId = texIds[0]
         GLES30.glBindTexture(GLES30.GL_TEXTURE_2D, texId)
 
-        val wrap = if (repeat) GLES30.GL_REPEAT else GLES30.GL_CLAMP_TO_EDGE
-        GLES30.glTexParameteri(GLES30.GL_TEXTURE_2D, GLES30.GL_TEXTURE_WRAP_S, wrap)
-        GLES30.glTexParameteri(GLES30.GL_TEXTURE_2D, GLES30.GL_TEXTURE_WRAP_T, wrap)
+        val wrapS = if (repeatS) GLES30.GL_REPEAT else GLES30.GL_CLAMP_TO_EDGE
+        val wrapT = if (repeatT) GLES30.GL_REPEAT else GLES30.GL_CLAMP_TO_EDGE
+        GLES30.glTexParameteri(GLES30.GL_TEXTURE_2D, GLES30.GL_TEXTURE_WRAP_S, wrapS)
+        GLES30.glTexParameteri(GLES30.GL_TEXTURE_2D, GLES30.GL_TEXTURE_WRAP_T, wrapT)
         GLES30.glTexParameteri(
             GLES30.GL_TEXTURE_2D,
             GLES30.GL_TEXTURE_MIN_FILTER,
@@ -188,6 +198,9 @@ class TextureAssetManager(private val context: Context) {
             planetCloudsTex,
             planetRingsTex,
             starCoronaPsfTex,
+            earthGeophyTex,
+            marsAlbedoTex,
+            moonMariaTex,
             blackHoleLensingLutTex,
             atmoOpticalDepthLutTex,
             planetBiomeLutTex
@@ -202,6 +215,9 @@ class TextureAssetManager(private val context: Context) {
         planetCloudsTex = 0
         planetRingsTex = 0
         starCoronaPsfTex = 0
+        earthGeophyTex = 0
+        marsAlbedoTex = 0
+        moonMariaTex = 0
         blackHoleLensingLutTex = 0
         atmoOpticalDepthLutTex = 0
         planetBiomeLutTex = 0

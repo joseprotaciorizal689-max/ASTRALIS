@@ -8,6 +8,7 @@ import kotlin.math.PI
 import kotlin.math.acos
 import kotlin.math.cos
 import kotlin.math.ln
+import kotlin.math.pow
 import kotlin.math.sin
 import kotlin.math.sqrt
 import kotlin.random.Random
@@ -20,6 +21,8 @@ class ParticleCloudMesh(val vertexCount: Int, private val data: FloatArray) {
     private val vao = IntArray(1)
     private val vbo = IntArray(1)
     private var uploaded = false
+
+    internal fun snapshotData(): FloatArray = data.copyOf()
 
     fun draw() {
         if (!uploaded) {
@@ -72,7 +75,8 @@ object DeepSkyCloudFactory {
         primaryHex: Long,
         secondaryHex: Long,
         seed: Long,
-        particleCount: Int = 900
+        particleCount: Int = 900,
+        isOpenCluster: Boolean = false
     ): ParticleCloudMesh {
         val rng = Random(seed)
         val c1 = hexToRgb(primaryHex)
@@ -215,19 +219,51 @@ object DeepSkyCloudFactory {
                     }
                 }
                 VisualStyle.STAR_CLUSTER -> {
-                    // Dense King-profile globular or open cluster of crisp stars
-                    val rad = rng.nextFloat().let { it * it * it } * 0.92f
-                    val theta = rng.nextFloat() * (2.0 * PI).toFloat()
-                    val phi = acos(2f * rng.nextFloat() - 1f)
-                    x = rad * sin(phi) * cos(theta)
-                    y = rad * cos(phi)
-                    z = rad * sin(phi) * sin(theta)
-                    val blend = rng.nextFloat()
-                    r = c1[0] * blend + c2[0] * (1f - blend)
-                    g = c1[1] * blend + c2[1] * (1f - blend)
-                    b = c1[2] * blend + c2[2] * (1f - blend)
-                    kind = if (rng.nextFloat() < 0.88f) 1f else 0f
-                    size = if (kind > 0.5f) 1.5f + (1f - rad) * 2.6f else 4.2f
+                    if (isOpenCluster) {
+                        // Loose open cluster (Hyades, Pleiades, Beehive): V-shaped / scattered associations,
+                        // crisp resolved spectral stars without central core pileup or hazy blobs.
+                        val group = i % 5
+                        val gx = ((group * 37) % 10 - 5) * 0.095f
+                        val gy = ((group * 53) % 10 - 5) * 0.085f
+                        val gz = ((group * 71) % 10 - 5) * 0.095f
+                        val u = rng.nextFloat()
+                        val rad = 0.07f + u.pow(0.72f) * 0.78f
+                        val theta = rng.nextFloat() * (2.0 * PI).toFloat()
+                        val phi = acos(2f * rng.nextFloat() - 1f)
+                        x = gx + rad * sin(phi) * cos(theta)
+                        y = gy + rad * cos(phi)
+                        z = gz + rad * sin(phi) * sin(theta)
+                        // Realistic B-V stellar color mix (blue-white O/B/A + warm K/G giants like Aldebaran/Hyades giants)
+                        val roll = rng.nextFloat()
+                        if (roll < 0.22f) {
+                            r = 1.0f; g = 0.84f; b = 0.62f
+                        } else if (roll < 0.65f) {
+                            r = 0.84f; g = 0.91f; b = 1.0f
+                        } else {
+                            val blend = rng.nextFloat()
+                            r = c1[0] * blend + c2[0] * (1f - blend)
+                            g = c1[1] * blend + c2[1] * (1f - blend)
+                            b = c1[2] * blend + c2[2] * (1f - blend)
+                        }
+                        kind = 1f
+                        val mag = rng.nextFloat().let { it * it }
+                        size = 1.25f + mag * 2.15f
+                    } else {
+                        // Plummer globular profile with minimum core floor so particles never stack onto (0,0,0)
+                        val u = rng.nextFloat()
+                        val rad = 0.055f + u.pow(1.38f) * 0.86f
+                        val theta = rng.nextFloat() * (2.0 * PI).toFloat()
+                        val phi = acos(2f * rng.nextFloat() - 1f)
+                        x = rad * sin(phi) * cos(theta)
+                        y = rad * cos(phi)
+                        z = rad * sin(phi) * sin(theta)
+                        val blend = rng.nextFloat()
+                        r = c1[0] * blend + c2[0] * (1f - blend)
+                        g = c1[1] * blend + c2[1] * (1f - blend)
+                        b = c1[2] * blend + c2[2] * (1f - blend)
+                        kind = if (rng.nextFloat() < 0.93f) 1f else 0f
+                        size = if (kind > 0.5f) 1.3f + (1f - rad) * 2.1f else 3.0f
+                    }
                 }
                 else -> {
                     // Cosmic Filament / Void shell
@@ -275,7 +311,8 @@ object DeepSkyCloudFactory {
         primaryHex: Long,
         secondaryHex: Long,
         seed: Long,
-        instanceCount: Int = 220
+        instanceCount: Int = 220,
+        isOpenCluster: Boolean = false
     ): InstancedClusterMesh {
         val rng = Random(seed xor 0x5A17C3L)
         val c1 = hexToRgb(primaryHex)
@@ -333,18 +370,36 @@ object DeepSkyCloudFactory {
                     kind = 2f
                 }
                 VisualStyle.STAR_CLUSTER -> {
-                    val rad = rng.nextFloat().let { it * it * it } * 0.88f
-                    val theta = rng.nextFloat() * (2.0 * PI).toFloat()
-                    val phi = acos(2f * rng.nextFloat() - 1f)
-                    x = rad * sin(phi) * cos(theta)
-                    y = rad * cos(phi)
-                    z = rad * sin(phi) * sin(theta)
-                    val blend = rng.nextFloat()
-                    r = c1[0] * blend + c2[0] * (1f - blend)
-                    g = c1[1] * blend + c2[1] * (1f - blend)
-                    b = c1[2] * blend + c2[2] * (1f - blend)
-                    scale = 0.024f + (1f - rad) * 0.036f
-                    kind = 2f
+                    if (isOpenCluster) {
+                        // Sparse, tiny crisp diffraction beacons for brightest open-cluster members
+                        val rad = 0.14f + rng.nextFloat().pow(0.78f) * 0.74f
+                        val theta = rng.nextFloat() * (2.0 * PI).toFloat()
+                        val phi = acos(2f * rng.nextFloat() - 1f)
+                        x = rad * sin(phi) * cos(theta)
+                        y = rad * cos(phi)
+                        z = rad * sin(phi) * sin(theta)
+                        val roll = rng.nextFloat()
+                        if (roll < 0.25f) {
+                            r = 1.0f; g = 0.84f; b = 0.62f
+                        } else {
+                            r = 0.84f; g = 0.91f; b = 1.0f
+                        }
+                        scale = 0.008f + rng.nextFloat() * 0.006f
+                        kind = 0f
+                    } else {
+                        val rad = 0.08f + rng.nextFloat().pow(1.35f) * 0.78f
+                        val theta = rng.nextFloat() * (2.0 * PI).toFloat()
+                        val phi = acos(2f * rng.nextFloat() - 1f)
+                        x = rad * sin(phi) * cos(theta)
+                        y = rad * cos(phi)
+                        z = rad * sin(phi) * sin(theta)
+                        val blend = rng.nextFloat()
+                        r = c1[0] * blend + c2[0] * (1f - blend)
+                        g = c1[1] * blend + c2[1] * (1f - blend)
+                        b = c1[2] * blend + c2[2] * (1f - blend)
+                        scale = 0.012f + (1f - rad) * 0.014f
+                        kind = 2f
+                    }
                 }
                 else -> {
                     val ang = rng.nextFloat() * (2.0 * PI).toFloat()
@@ -389,6 +444,8 @@ class InstancedClusterMesh(val instanceCount: Int, private val data: FloatArray)
     private val quadVbo = IntArray(1)
     private val instanceVbo = IntArray(1)
     private var uploaded = false
+
+    internal fun snapshotData(): FloatArray = data.copyOf()
 
     fun drawInstanced(maxInstances: Int = instanceCount) {
         val count = maxInstances.coerceIn(0, instanceCount)

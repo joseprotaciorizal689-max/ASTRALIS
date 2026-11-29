@@ -32,6 +32,8 @@ data class GraphicsSettings(
     val atmosphereQuality: Int = 2, // 0=Off, 1=Simple, 2=Rayleigh+Mie
     val cloudLayerEnabled: Boolean = true,
     val hdrBloomEnabled: Boolean = true,
+    val autoExposureEnabled: Boolean = true,
+    val manualExposureEv: Float = 0.0f,
     val volumetricNebulaDetail: Int = 2, // 1=Low, 2=Medium, 3=High
     val galaxyDetailQuality: Int = 2, // 1=Fast, 2=Balanced, 3=High/Instanced
     val blackHoleLensingQuality: Int = 2, // 1=Fast, 2=Relativistic Doppler

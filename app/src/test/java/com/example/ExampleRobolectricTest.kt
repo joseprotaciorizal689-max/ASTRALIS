@@ -1,6 +1,10 @@
 package com.example
 
 import android.content.Context
+import androidx.compose.ui.test.hasTestTag
+import androidx.compose.ui.test.hasText
+import androidx.compose.ui.test.junit4.createComposeRule
+import androidx.compose.ui.test.performClick
 import androidx.test.core.app.ApplicationProvider
 import com.example.core.astronomy.AstronomicalAssetCatalog
 import com.example.core.astronomy.DataQuality
@@ -54,7 +58,10 @@ class ExampleRobolectricTest {
             "textures/planet_detail_noise.ktx" to (1024 to 1024),
             "textures/planet_clouds.ktx" to (1024 to 1024),
             "textures/planet_rings.ktx" to (1024 to 128),
-            "textures/star_corona_psf.ktx" to (512 to 512)
+            "textures/star_corona_psf.ktx" to (512 to 512),
+            "textures/earth_geophy_map.ktx" to (1024 to 512),
+            "textures/mars_albedo_topo.ktx" to (1024 to 512),
+            "textures/moon_maria_topo.ktx" to (1024 to 512)
         )
         for ((path, dims) in expectedKtx) {
             val ktx = context.assets.open(path).use { Etc2KtxCodec.readKtx(it) }
@@ -76,5 +83,64 @@ class ExampleRobolectricTest {
             assertEquals(spec.second, lut.height)
             assertEquals(spec.third, lut.format)
         }
+    }
+
+    @Test
+    fun `graphics presets preserve auto exposure and manual ev defaults`() {
+        val defaults = com.example.data.GraphicsSettings()
+        assertTrue(defaults.autoExposureEnabled)
+        assertEquals(0f, defaults.manualExposureEv, 1e-5f)
+
+        val customPreset = com.example.data.GraphicsSettings.forPreset(
+            com.example.data.QualityPreset.HIGH,
+            com.example.data.QualityPreset.MEDIUM
+        )
+        assertTrue(customPreset.autoExposureEnabled)
+    }
+
+    @get:org.junit.Rule
+    val composeRule = androidx.compose.ui.test.junit4.createComposeRule()
+
+    @Test
+    fun `auto exposure HUD button and settings sheet reflect auto and manual exposure state`() {
+        var autoEnabled = true
+        composeRule.setContent {
+            com.example.ui.theme.AstralisTheme {
+                com.example.ui.AutoExposureHudButton(
+                    enabled = autoEnabled,
+                    exposureEv = 0.2f,
+                    onClick = { autoEnabled = !autoEnabled }
+                )
+            }
+        }
+        composeRule.waitForIdle()
+        val hudBtn = composeRule.onNode(androidx.compose.ui.test.hasTestTag("auto_exposure_button"))
+        hudBtn.performClick()
+        assertEquals(false, autoEnabled)
+    }
+
+    @Test
+    fun `settings sheet shows manual exposure slider only when auto exposure is disabled`() {
+        composeRule.setContent {
+            com.example.ui.theme.AstralisTheme {
+                com.example.ui.SettingsAndOverlaysSheet(
+                    settings = com.example.data.AppSettings(
+                        graphics = com.example.data.GraphicsSettings(
+                            autoExposureEnabled = false,
+                            manualExposureEv = -0.5f
+                        )
+                    ),
+                    hardwareProfile = null,
+                    onSelectPreset = {},
+                    onUpdateGraphics = {},
+                    onUpdateOverlays = {},
+                    onUpdateControls = {},
+                    onClose = {}
+                )
+            }
+        }
+        composeRule.waitForIdle()
+        composeRule.onNode(androidx.compose.ui.test.hasText("Cinematic Auto Exposure", substring = true)).assertExists()
+        composeRule.onNode(androidx.compose.ui.test.hasText("Manual Exposure (-0.5 EV)", substring = true)).assertExists()
     }
 }

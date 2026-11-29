@@ -288,6 +288,19 @@ private fun GraphicsTab(
         onCheckedChange = { onUpdateGraphics(gfx.copy(preset = QualityPreset.CUSTOM, hdrBloomEnabled = it)) }
     )
     SettingSwitchRow(
+        label = "Cinematic Auto Exposure",
+        checked = gfx.autoExposureEnabled,
+        onCheckedChange = { onUpdateGraphics(gfx.copy(autoExposureEnabled = it)) }
+    )
+    if (!gfx.autoExposureEnabled) {
+        SettingSliderRow(
+            label = "Manual Exposure (${String.format("%+.1f EV", gfx.manualExposureEv)})",
+            value = gfx.manualExposureEv,
+            range = -2.0f..2.0f,
+            onChange = { onUpdateGraphics(gfx.copy(autoExposureEnabled = false, manualExposureEv = it)) }
+        )
+    }
+    SettingSwitchRow(
         label = "Relativistic Black Hole Doppler Lensing",
         checked = gfx.blackHoleLensingQuality >= 2,
         onCheckedChange = {

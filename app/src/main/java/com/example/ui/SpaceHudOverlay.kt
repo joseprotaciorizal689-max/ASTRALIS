@@ -35,8 +35,10 @@ import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.Add
 import androidx.compose.material.icons.filled.Bookmarks
+import androidx.compose.material.icons.filled.BrightnessAuto
 import androidx.compose.material.icons.filled.CameraAlt
 import androidx.compose.material.icons.filled.Close
+import androidx.compose.material.icons.filled.Exposure
 import androidx.compose.material.icons.filled.FastForward
 import androidx.compose.material.icons.filled.FastRewind
 import androidx.compose.material.icons.filled.FlightLand
@@ -168,10 +170,22 @@ fun AstralisScreen(
                         onHideHud = { viewModel.toggleHideAllHud() }
                     )
 
-                    QuickDestinationsStrip(
-                        selectedId = state.selectedObject?.id,
-                        onFlyToId = { id -> viewModel.flyToObjectById(id) }
-                    )
+                    Row(
+                        modifier = Modifier.fillMaxWidth(),
+                        horizontalArrangement = Arrangement.spacedBy(8.dp),
+                        verticalAlignment = Alignment.CenterVertically
+                    ) {
+                        AutoExposureHudButton(
+                            enabled = state.settings.graphics.autoExposureEnabled,
+                            exposureEv = state.telemetry.exposureEv,
+                            onClick = { viewModel.toggleAutoExposure() }
+                        )
+                        QuickDestinationsStrip(
+                            selectedId = state.selectedObject?.id,
+                            onFlyToId = { id -> viewModel.flyToObjectById(id) },
+                            modifier = Modifier.weight(1f)
+                        )
+                    }
 
                     // Active Fast-Travel Banner
                     AnimatedVisibility(
@@ -588,9 +602,47 @@ private fun TopTelemetryBar(
 }
 
 @Composable
+internal fun AutoExposureHudButton(
+    enabled: Boolean,
+    exposureEv: Float,
+    onClick: () -> Unit
+) {
+    val evText = String.format("%+.1f EV", exposureEv)
+    Surface(
+        color = if (enabled) CyanTelemetry.copy(alpha = 0.22f) else CosmicPanel,
+        shape = RoundedCornerShape(4.dp),
+        border = BorderStroke(1.dp, if (enabled) CyanTelemetry else CosmicBorder),
+        modifier = Modifier
+            .minimumInteractiveComponentSize()
+            .clickable(onClick = onClick)
+            .testTag("auto_exposure_button")
+    ) {
+        Row(
+            modifier = Modifier.padding(horizontal = 10.dp, vertical = 6.dp),
+            verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.spacedBy(5.dp)
+        ) {
+            Icon(
+                imageVector = if (enabled) Icons.Default.BrightnessAuto else Icons.Default.Exposure,
+                contentDescription = if (enabled) "Disable Auto Exposure" else "Enable Auto Exposure",
+                tint = if (enabled) CyanTelemetry else TextSecondary,
+                modifier = Modifier.size(16.dp)
+            )
+            Text(
+                text = if (enabled) "AUTO EXP · $evText" else "MANUAL · $evText",
+                style = MaterialTheme.typography.labelSmall,
+                color = if (enabled) CyanTelemetry else TextPrimary,
+                maxLines = 1
+            )
+        }
+    }
+}
+
+@Composable
 private fun QuickDestinationsStrip(
     selectedId: String?,
-    onFlyToId: (String) -> Unit
+    onFlyToId: (String) -> Unit,
+    modifier: Modifier = Modifier
 ) {
     val destinations = listOf(
         "sol_earth" to "Earth",
@@ -607,9 +659,7 @@ private fun QuickDestinationsStrip(
         "struct_laniakea" to "Laniakea"
     )
     Row(
-        modifier = Modifier
-            .fillMaxWidth()
-            .horizontalScroll(rememberScrollState()),
+        modifier = modifier.horizontalScroll(rememberScrollState()),
         horizontalArrangement = Arrangement.spacedBy(6.dp)
     ) {
         destinations.forEach { (id, label) ->

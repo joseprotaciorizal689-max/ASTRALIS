@@ -57,6 +57,8 @@ class SettingsDataStore(
         val ATMO_QUALITY = intPreferencesKey("gfx_atmo_quality")
         val CLOUDS = booleanPreferencesKey("gfx_clouds")
         val BLOOM = booleanPreferencesKey("gfx_bloom")
+        val AUTO_EXPOSURE = booleanPreferencesKey("gfx_auto_exposure")
+        val MANUAL_EXPOSURE_EV = floatPreferencesKey("gfx_manual_exposure_ev")
         val NEBULA_DETAIL = intPreferencesKey("gfx_nebula_detail")
         val GALAXY_DETAIL = intPreferencesKey("gfx_galaxy_detail")
         val BH_QUALITY = intPreferencesKey("gfx_bh_quality")
@@ -98,6 +100,8 @@ class SettingsDataStore(
                 atmosphereQuality = prefs[Keys.ATMO_QUALITY] ?: defaults.atmosphereQuality,
                 cloudLayerEnabled = prefs[Keys.CLOUDS] ?: defaults.cloudLayerEnabled,
                 hdrBloomEnabled = prefs[Keys.BLOOM] ?: defaults.hdrBloomEnabled,
+                autoExposureEnabled = prefs[Keys.AUTO_EXPOSURE] ?: defaults.autoExposureEnabled,
+                manualExposureEv = prefs[Keys.MANUAL_EXPOSURE_EV] ?: defaults.manualExposureEv,
                 volumetricNebulaDetail = prefs[Keys.NEBULA_DETAIL] ?: defaults.volumetricNebulaDetail,
                 galaxyDetailQuality = prefs[Keys.GALAXY_DETAIL] ?: defaults.galaxyDetailQuality,
                 blackHoleLensingQuality = prefs[Keys.BH_QUALITY] ?: defaults.blackHoleLensingQuality,
@@ -105,7 +109,11 @@ class SettingsDataStore(
                 adaptiveQualityEnabled = prefs[Keys.ADAPTIVE_GFX] ?: true
             )
         } else {
-            defaults.copy(adaptiveQualityEnabled = prefs[Keys.ADAPTIVE_GFX] ?: true)
+            defaults.copy(
+                autoExposureEnabled = prefs[Keys.AUTO_EXPOSURE] ?: defaults.autoExposureEnabled,
+                manualExposureEv = prefs[Keys.MANUAL_EXPOSURE_EV] ?: defaults.manualExposureEv,
+                adaptiveQualityEnabled = prefs[Keys.ADAPTIVE_GFX] ?: true
+            )
         }
 
         val controls = ControlSettings(
@@ -146,6 +154,8 @@ class SettingsDataStore(
             prefs[Keys.ATMO_QUALITY] = gfx.atmosphereQuality
             prefs[Keys.CLOUDS] = gfx.cloudLayerEnabled
             prefs[Keys.BLOOM] = gfx.hdrBloomEnabled
+            prefs[Keys.AUTO_EXPOSURE] = gfx.autoExposureEnabled
+            prefs[Keys.MANUAL_EXPOSURE_EV] = gfx.manualExposureEv
             prefs[Keys.NEBULA_DETAIL] = gfx.volumetricNebulaDetail
             prefs[Keys.GALAXY_DETAIL] = gfx.galaxyDetailQuality
             prefs[Keys.BH_QUALITY] = gfx.blackHoleLensingQuality

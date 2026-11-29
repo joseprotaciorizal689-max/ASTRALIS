@@ -297,76 +297,76 @@ object LookupTableGenerator {
         }
 
         val palettes: List<List<Pair<Float, IntArray>>> = listOf(
-            // 0: Earth Ocean Bathymetry
+            // 0: Earth Ocean Bathymetry (deep abyss -> pelagic slate-blue -> continental shelf)
             listOf(
-                0.00f to intArrayOf(3, 12, 42),
-                0.35f to intArrayOf(8, 28, 74),
-                0.72f to intArrayOf(14, 62, 118),
-                0.92f to intArrayOf(22, 118, 152),
-                1.00f to intArrayOf(46, 156, 174)
+                0.00f to intArrayOf(4, 12, 34),
+                0.35f to intArrayOf(9, 27, 62),
+                0.72f to intArrayOf(16, 52, 92),
+                0.92f to intArrayOf(26, 86, 118),
+                1.00f to intArrayOf(44, 118, 136)
             ),
-            // 1: Earth Humid Land -> Alpine
+            // 1: Earth Humid Land -> Boreal -> Alpine (muted natural satellite albedo)
             listOf(
-                0.00f to intArrayOf(152, 140, 108),
-                0.08f to intArrayOf(22, 72, 34),
-                0.35f to intArrayOf(36, 92, 40),
-                0.62f to intArrayOf(78, 96, 48),
-                0.80f to intArrayOf(116, 104, 92),
-                0.92f to intArrayOf(178, 182, 188),
-                1.00f to intArrayOf(238, 245, 252)
+                0.00f to intArrayOf(128, 122, 98),
+                0.08f to intArrayOf(28, 62, 34),
+                0.35f to intArrayOf(42, 78, 42),
+                0.62f to intArrayOf(76, 86, 54),
+                0.80f to intArrayOf(108, 100, 90),
+                0.92f to intArrayOf(168, 172, 178),
+                1.00f to intArrayOf(232, 238, 244)
             ),
-            // 2: Earth Arid/Desert -> Highland
+            // 2: Earth Arid/Steppe -> Sahara Ochre -> Highland
             listOf(
-                0.00f to intArrayOf(148, 134, 98),
-                0.20f to intArrayOf(168, 136, 86),
-                0.50f to intArrayOf(182, 124, 74),
-                0.76f to intArrayOf(128, 92, 72),
-                0.92f to intArrayOf(165, 158, 152),
-                1.00f to intArrayOf(232, 238, 246)
+                0.00f to intArrayOf(132, 122, 96),
+                0.20f to intArrayOf(148, 124, 86),
+                0.50f to intArrayOf(158, 114, 74),
+                0.76f to intArrayOf(118, 88, 68),
+                0.92f to intArrayOf(152, 146, 140),
+                1.00f to intArrayOf(224, 230, 238)
             ),
-            // 3: Mars Regolith
+            // 3: Mars Regolith (Syrtis basalt -> ochre highlands -> dusty iron oxide -> frost)
             listOf(
-                0.00f to intArrayOf(68, 34, 24),
-                0.32f to intArrayOf(126, 56, 36),
-                0.66f to intArrayOf(196, 98, 58),
-                0.88f to intArrayOf(218, 136, 88),
-                1.00f to intArrayOf(240, 234, 228)
+                0.00f to intArrayOf(64, 42, 34),
+                0.32f to intArrayOf(112, 66, 46),
+                0.66f to intArrayOf(168, 96, 62),
+                0.88f to intArrayOf(196, 130, 88),
+                1.00f to intArrayOf(228, 222, 214)
             ),
             // 4: Venus / Titan Haze
             listOf(
-                0.00f to intArrayOf(148, 98, 42),
-                0.45f to intArrayOf(202, 156, 88),
-                0.80f to intArrayOf(234, 204, 142),
-                1.00f to intArrayOf(246, 228, 184)
+                0.00f to intArrayOf(144, 102, 52),
+                0.45f to intArrayOf(188, 152, 96),
+                0.80f to intArrayOf(216, 192, 142),
+                1.00f to intArrayOf(234, 218, 182)
             ),
-            // 5: Jupiter Zonal Belts
+            // 5: Jupiter Zonal Belts (umber belts -> ochre/cream ammonia zones -> brick red GRS)
             listOf(
-                0.00f to intArrayOf(132, 78, 48),
-                0.24f to intArrayOf(184, 124, 82),
-                0.52f to intArrayOf(228, 198, 162),
-                0.78f to intArrayOf(242, 226, 202),
-                1.00f to intArrayOf(212, 92, 52)
+                0.00f to intArrayOf(118, 78, 54),
+                0.24f to intArrayOf(166, 122, 86),
+                0.52f to intArrayOf(208, 184, 154),
+                0.78f to intArrayOf(226, 212, 192),
+                1.00f to intArrayOf(186, 88, 56)
             ),
-            // 6: Saturn Butterscotch
+            // 6: Saturn Butterscotch (subtle creamy gold & pale olive polar bands)
             listOf(
-                0.00f to intArrayOf(156, 132, 86),
-                0.35f to intArrayOf(196, 170, 118),
-                0.70f to intArrayOf(228, 206, 154),
-                1.00f to intArrayOf(240, 226, 186)
+                0.00f to intArrayOf(146, 128, 92),
+                0.35f to intArrayOf(182, 162, 120),
+                0.70f to intArrayOf(212, 194, 150),
+                1.00f to intArrayOf(228, 214, 178)
             ),
-            // 7: Ice Giants (Uranus / Neptune)
+            // 7: Ice Giants (Uranus pale cyan <-> Neptune deep cobalt)
             listOf(
-                0.00f to intArrayOf(18, 46, 136),
-                0.35f to intArrayOf(42, 98, 208),
-                0.70f to intArrayOf(96, 184, 224),
-                1.00f to intArrayOf(216, 240, 255)
+                0.00f to intArrayOf(28, 58, 138),
+                0.35f to intArrayOf(52, 96, 182),
+                0.70f to intArrayOf(128, 186, 196),
+                1.00f to intArrayOf(198, 226, 234)
             ),
             // 8: Cryo / Ice Dwarf / Europa
             listOf(
-                0.00f to intArrayOf(96, 68, 56),
-                0.32f to intArrayOf(156, 136, 122),
-                0.68f to intArrayOf(212, 218, 226),
-                1.00f to intArrayOf(240, 246, 252)
+                0.00f to intArrayOf(96, 70, 58),
+                0.32f to intArrayOf(150, 134, 120),
+                0.68f to intArrayOf(202, 208, 216),
+                1.00f to intArrayOf(232, 238, 244)
             ),
             // 9: Lava / Basalt Exoplanet
             listOf(

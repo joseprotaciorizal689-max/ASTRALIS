@@ -295,16 +295,28 @@ class AstralisCoreUnitTest {
             com.example.renderer.ShaderSources.BLOOM_QUAD_VERT,
             com.example.renderer.ShaderSources.BLOOM_BRIGHT_FRAG,
             com.example.renderer.ShaderSources.BLOOM_BLUR_FRAG,
-            com.example.renderer.ShaderSources.BLOOM_COMPOSITE_FRAG
+            com.example.renderer.ShaderSources.BLOOM_COMPOSITE_FRAG,
+            com.example.renderer.ShaderSources.LUMINANCE_LOG_FRAG,
+            com.example.renderer.ShaderSources.LUMINANCE_DOWN_FRAG
         )
         for (src in shaders) {
             assertTrue("Shader must start with #version 300 es", src.startsWith("#version 300 es"))
+        }
+        for (bloomFrag in listOf(
+            com.example.renderer.ShaderSources.BLOOM_BRIGHT_FRAG,
+            com.example.renderer.ShaderSources.BLOOM_BLUR_FRAG,
+            com.example.renderer.ShaderSources.BLOOM_COMPOSITE_FRAG
+        )) {
+            assertTrue("Bloom shader must use highp float to avoid FP16 Inf/NaN square voids", bloomFrag.contains("precision highp float;"))
+            assertTrue("Bloom shader must sanitize NaN/Inf", bloomFrag.contains("isnan") && bloomFrag.contains("isinf"))
         }
         assertTrue(com.example.renderer.ShaderSources.PLANET_FRAG.contains("uCamDistRatio"))
         assertTrue(com.example.renderer.ShaderSources.PLANET_FRAG.contains("uScreenCoverage"))
         assertTrue(com.example.renderer.ShaderSources.PLANET_FRAG.contains("uPlanetDetailTex"))
         assertTrue(com.example.renderer.ShaderSources.PLANET_FRAG.contains("uBiomeLut"))
         assertTrue(com.example.renderer.ShaderSources.PLANET_FRAG.contains("uPlanetRingsTex"))
+        assertTrue(com.example.renderer.ShaderSources.PLANET_FRAG.contains("uBodyIdentity"))
+        assertTrue(com.example.renderer.ShaderSources.PLANET_FRAG.contains("uPlanetGeoTex"))
         assertTrue(com.example.renderer.ShaderSources.CLOUD_FRAG.contains("uCamDistRatio"))
         assertTrue(com.example.renderer.ShaderSources.RING_VERT.contains("uRingInner"))
         assertTrue(com.example.renderer.ShaderSources.RING_VERT.contains("uRingOuter"))
@@ -325,6 +337,10 @@ class AstralisCoreUnitTest {
         assertTrue(com.example.renderer.ShaderSources.GALAXY_VERT.contains("uMaxPointPx"))
         assertTrue(com.example.renderer.ShaderSources.STAR_STREAK_VERT.contains("uWorldVelDir"))
         assertTrue(com.example.renderer.ShaderSources.STAR_STREAK_VERT.contains("uStreakAmount"))
+        assertTrue(com.example.renderer.ShaderSources.STAR_STREAK_VERT.contains("uViewRotMatrix"))
+        assertTrue(com.example.renderer.ShaderSources.STAR_STREAK_VERT.contains("uProjScaleX"))
+        assertTrue(com.example.renderer.ShaderSources.BLOOM_COMPOSITE_FRAG.contains("uExposure"))
+        assertTrue(com.example.renderer.ShaderSources.BLOOM_BRIGHT_FRAG.contains("uExposure"))
     }
 
     @Test
@@ -417,5 +433,86 @@ class AstralisCoreUnitTest {
             if (!ft.update(0.02, camera, sirius.baseCoord).isActive) break
         }
         assertEquals(0.0, ft.currentVelocityVecKmPerSec.length(), 1e-6)
+    }
+
+    @Test
+    fun autoExposureController_trimsOutliersAdaptsAsymmetricallyAndSupportsManualEv() {
+        val ae = com.example.renderer.AutoExposureController()
+        // 14 dim space tiles (R=50) + 2 extreme bright glare outliers (R=255)
+        val starfieldBuf = ByteArray(64)
+        for (i in 0 until 16) {
+            starfieldBuf[i * 4] = if (i < 2) 255.toByte() else 50.toByte()
+        }
+        repeat(60) {
+            ae.updateFromRgba4x4(starfieldBuf, dtSeconds = 0.04f, autoEnabled = true, manualEv = 0f, isFastTraveling = false)
+        }
+        val starfieldExp = ae.currentExposure
+        assertTrue(
+            "Trimmed deep-space exposure ($starfieldExp) should stay elevated (> 1.4) despite 2 bright outliers",
+            starfieldExp > 1.4f
+        )
+
+        // Sudden transition to bright planetary disk (R=220 everywhere) -> fast darken
+        val brightBuf = ByteArray(64) { idx -> if (idx % 4 == 0) 220.toByte() else 0 }
+        val expBeforeBright = ae.currentExposure
+        ae.updateFromRgba4x4(brightBuf, dtSeconds = 0.04f, autoEnabled = true, manualEv = 0f, isFastTraveling = false)
+        val darkenStep = expBeforeBright - ae.currentExposure
+        assertTrue("Exposure must decrease when bright target fills frame", darkenStep > 0f)
+
+        // Compare adaptation rate against brightening from low exposure
+        ae.reset(com.example.renderer.AutoExposureController.MIN_EXPOSURE)
+        val darkBuf = ByteArray(64) { idx -> if (idx % 4 == 0) 30.toByte() else 0 }
+        val expBeforeDark = ae.currentExposure
+        ae.updateFromRgba4x4(darkBuf, dtSeconds = 0.04f, autoEnabled = true, manualEv = 0f, isFastTraveling = false)
+        val brightenStep = ae.currentExposure - expBeforeDark
+        assertTrue("Darkening ($darkenStep) should adapt faster than brightening ($brightenStep)", darkenStep > brightenStep)
+
+        // Manual EV override
+        repeat(80) {
+            ae.updateFromRgba4x4(brightBuf, dtSeconds = 0.04f, autoEnabled = false, manualEv = 1.0f, isFastTraveling = false)
+        }
+        assertEquals(2.0f, ae.currentExposure, 0.05f)
+        assertEquals(1.0f, ae.currentEv, 0.06f)
+    }
+
+    @Test
+    fun deepSkyCloudFactory_openClusterAvoidsCenterPileupAndUsesCrispStars() {
+        val hyadesStars = com.example.renderer.DeepSkyCloudFactory.buildForStyle(
+            style = com.example.core.astronomy.VisualStyle.STAR_CLUSTER,
+            primaryHex = 0x93C5FD,
+            secondaryHex = 0xFDBA74,
+            seed = 1042L,
+            particleCount = 320,
+            isOpenCluster = true
+        )
+        val verts = hyadesStars.snapshotData()
+        for (i in 0 until hyadesStars.vertexCount) {
+            val x = verts[i * 8]
+            val y = verts[i * 8 + 1]
+            val z = verts[i * 8 + 2]
+            val kind = verts[i * 8 + 7]
+            val dist = kotlin.math.sqrt((x * x + y * y + z * z).toDouble())
+            assertEquals("Open cluster particles must all be crisp stars (kind=1)", 1f, kind, 1e-5f)
+            assertTrue("Open cluster star $i too close to origin ($dist)", dist > 0.02)
+        }
+
+        val hyadesInst = com.example.renderer.DeepSkyCloudFactory.buildInstancedClusters(
+            style = com.example.core.astronomy.VisualStyle.STAR_CLUSTER,
+            primaryHex = 0x93C5FD,
+            secondaryHex = 0xFDBA74,
+            seed = 1042L,
+            instanceCount = 24,
+            isOpenCluster = true
+        )
+        val instData = hyadesInst.snapshotData()
+        for (i in 0 until hyadesInst.instanceCount) {
+            val x = instData[i * 8]
+            val y = instData[i * 8 + 1]
+            val z = instData[i * 8 + 2]
+            val scale = instData[i * 8 + 6]
+            val dist = kotlin.math.sqrt((x * x + y * y + z * z).toDouble())
+            assertTrue("Open cluster instanced beacon $i too close to origin ($dist)", dist >= 0.13)
+            assertTrue("Open cluster instanced scale ($scale) must stay restrained (<= 0.015)", scale <= 0.015f)
+        }
     }
 }
