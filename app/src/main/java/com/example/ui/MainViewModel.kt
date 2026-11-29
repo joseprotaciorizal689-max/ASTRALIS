@@ -77,7 +77,7 @@ data class UniverseUiState(
 class MainViewModel(application: Application) : AndroidViewModel(application) {
 
     private val db = UniverseDatabase.getInstance(application)
-    private val repository = UniverseRepository(db)
+    private val repository = UniverseRepository(db, application)
     private val initialProfile = DeviceCapabilityAssessor.assess(application)
     private val settingsStore = SettingsDataStore(application, initialProfile.recommendedPreset)
 
@@ -100,6 +100,7 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
     private var lastProceduralSectorKey: Triple<Long, Long, Long>? = null
 
     val renderer: UniverseRenderer = UniverseRenderer(
+        context = application,
         camera = camera,
         clock = clock,
         fastTravel = fastTravel,

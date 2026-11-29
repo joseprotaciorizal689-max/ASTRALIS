@@ -265,4 +265,176 @@ object DeepSkyCloudFactory {
         }
         return ParticleCloudMesh(particleCount, data)
     }
+
+    /**
+     * Generates structured GPU-instanced billboards (H-II emission knots, young OB star associations,
+     * and bright core/cluster beacons) rendered with glDrawArraysInstanced for rich deep-sky fidelity.
+     */
+    fun buildInstancedClusters(
+        style: VisualStyle,
+        primaryHex: Long,
+        secondaryHex: Long,
+        seed: Long,
+        instanceCount: Int = 220
+    ): InstancedClusterMesh {
+        val rng = Random(seed xor 0x5A17C3L)
+        val c1 = hexToRgb(primaryHex)
+        val c2 = hexToRgb(secondaryHex)
+        val data = FloatArray(instanceCount * 8)
+        var ptr = 0
+
+        for (i in 0 until instanceCount) {
+            var x = 0f
+            var y = 0f
+            var z = 0f
+            var r = c1[0]
+            var g = c1[1]
+            var b = c1[2]
+            var scale = 0.045f
+            var kind = 0f // 0=OB association, 1=H-II knot, 2=Core/globular beacon
+
+            when (style) {
+                VisualStyle.GALAXY_SPIRAL, VisualStyle.GALAXY_BARRED -> {
+                    val armCount = 2 + (kotlin.math.abs(seed % 3)).toInt()
+                    val arm = i % armCount
+                    val t = 0.14f + rng.nextFloat() * 0.80f
+                    val barOff = if (style == VisualStyle.GALAXY_BARRED && t < 0.30f) 0.16f else 0f
+                    val angle = arm * (2.0 * PI / armCount).toFloat() + ln(t + 0.10f) * 3.15f + barOff
+                    val spread = (0.024f + t * 0.075f) * (rng.nextFloat() - 0.5f) * 2f
+                    x = t * cos(angle) + spread
+                    y = (0.028f * (1.0f - t * 0.7f)) * (rng.nextFloat() - 0.5f)
+                    z = t * sin(angle) + spread
+                    if (i < instanceCount * 0.14) {
+                        x *= 0.25f; y *= 0.5f; z *= 0.25f
+                        r = 1.0f; g = 0.88f; b = 0.66f
+                        scale = 0.055f + rng.nextFloat() * 0.04f
+                        kind = 2f
+                    } else if (rng.nextFloat() < 0.44f) {
+                        // Bright magenta H-II star-forming region
+                        r = 1.0f; g = 0.32f; b = 0.66f
+                        scale = 0.036f + rng.nextFloat() * 0.042f
+                        kind = 1f
+                    } else {
+                        // Luminous blue OB association
+                        r = 0.58f; g = 0.82f; b = 1.0f
+                        scale = 0.028f + rng.nextFloat() * 0.034f
+                        kind = 0f
+                    }
+                }
+                VisualStyle.GALAXY_ELLIPTICAL -> {
+                    val u = rng.nextFloat().let { it * it } * 0.65f
+                    val theta = rng.nextFloat() * (2.0 * PI).toFloat()
+                    val phi = acos(2f * rng.nextFloat() - 1f)
+                    x = u * sin(phi) * cos(theta)
+                    y = u * cos(phi) * 0.72f
+                    z = u * sin(phi) * sin(theta)
+                    r = c2[0]; g = c2[1]; b = c2[2]
+                    scale = 0.038f + (1f - u) * 0.042f
+                    kind = 2f
+                }
+                VisualStyle.STAR_CLUSTER -> {
+                    val rad = rng.nextFloat().let { it * it * it } * 0.88f
+                    val theta = rng.nextFloat() * (2.0 * PI).toFloat()
+                    val phi = acos(2f * rng.nextFloat() - 1f)
+                    x = rad * sin(phi) * cos(theta)
+                    y = rad * cos(phi)
+                    z = rad * sin(phi) * sin(theta)
+                    val blend = rng.nextFloat()
+                    r = c1[0] * blend + c2[0] * (1f - blend)
+                    g = c1[1] * blend + c2[1] * (1f - blend)
+                    b = c1[2] * blend + c2[2] * (1f - blend)
+                    scale = 0.024f + (1f - rad) * 0.036f
+                    kind = 2f
+                }
+                else -> {
+                    val ang = rng.nextFloat() * (2.0 * PI).toFloat()
+                    val rad = 0.12f + rng.nextFloat() * 0.68f
+                    x = cos(ang) * rad + (rng.nextFloat() - 0.5f) * 0.25f
+                    y = (rng.nextFloat() - 0.5f) * 0.45f
+                    z = sin(ang) * rad + (rng.nextFloat() - 0.5f) * 0.25f
+                    val roll = rng.nextFloat()
+                    if (roll < 0.5f) {
+                        r = c1[0]; g = c1[1]; b = c1[2]; kind = 1f
+                    } else {
+                        r = c2[0]; g = c2[1]; b = c2[2]; kind = 0f
+                    }
+                    scale = 0.034f + rng.nextFloat() * 0.045f
+                }
+            }
+
+            data[ptr++] = x
+            data[ptr++] = y
+            data[ptr++] = z
+            data[ptr++] = r
+            data[ptr++] = g
+            data[ptr++] = b
+            data[ptr++] = scale
+            data[ptr++] = kind
+        }
+        return InstancedClusterMesh(instanceCount, data)
+    }
+}
+
+/**
+ * Instanced galactic knots / OB star associations rendered via GL_TRIANGLE_STRIP + glDrawArraysInstanced.
+ * Loc 0: vec2 aQuad (-1..1)
+ * Instance attributes (8 floats = 32 bytes):
+ *   loc 1: vec3 aLocalPos
+ *   loc 2: vec3 aColor
+ *   loc 3: float aScale
+ *   loc 4: float aKind
+ */
+class InstancedClusterMesh(val instanceCount: Int, private val data: FloatArray) {
+    private val vao = IntArray(1)
+    private val quadVbo = IntArray(1)
+    private val instanceVbo = IntArray(1)
+    private var uploaded = false
+
+    fun drawInstanced(maxInstances: Int = instanceCount) {
+        val count = maxInstances.coerceIn(0, instanceCount)
+        if (count == 0) return
+        if (!uploaded) {
+            val quad = floatArrayOf(-1f, -1f, 1f, -1f, -1f, 1f, 1f, 1f)
+            val qBuf = ByteBuffer.allocateDirect(quad.size * 4).order(ByteOrder.nativeOrder()).asFloatBuffer()
+            qBuf.put(quad).position(0)
+
+            val iBuf = ByteBuffer.allocateDirect(data.size * 4).order(ByteOrder.nativeOrder()).asFloatBuffer()
+            iBuf.put(data).position(0)
+
+            GLES30.glGenVertexArrays(1, vao, 0)
+            GLES30.glGenBuffers(1, quadVbo, 0)
+            GLES30.glGenBuffers(1, instanceVbo, 0)
+
+            GLES30.glBindVertexArray(vao[0])
+            GLES30.glBindBuffer(GLES30.GL_ARRAY_BUFFER, quadVbo[0])
+            GLES30.glBufferData(GLES30.GL_ARRAY_BUFFER, quad.size * 4, qBuf, GLES30.GL_STATIC_DRAW)
+            GLES30.glEnableVertexAttribArray(0)
+            GLES30.glVertexAttribPointer(0, 2, GLES30.GL_FLOAT, false, 8, 0)
+
+            GLES30.glBindBuffer(GLES30.GL_ARRAY_BUFFER, instanceVbo[0])
+            GLES30.glBufferData(GLES30.GL_ARRAY_BUFFER, data.size * 4, iBuf, GLES30.GL_STATIC_DRAW)
+
+            GLES30.glEnableVertexAttribArray(1)
+            GLES30.glVertexAttribPointer(1, 3, GLES30.GL_FLOAT, false, 32, 0)
+            GLES30.glVertexAttribDivisor(1, 1)
+
+            GLES30.glEnableVertexAttribArray(2)
+            GLES30.glVertexAttribPointer(2, 3, GLES30.GL_FLOAT, false, 32, 12)
+            GLES30.glVertexAttribDivisor(2, 1)
+
+            GLES30.glEnableVertexAttribArray(3)
+            GLES30.glVertexAttribPointer(3, 1, GLES30.GL_FLOAT, false, 32, 24)
+            GLES30.glVertexAttribDivisor(3, 1)
+
+            GLES30.glEnableVertexAttribArray(4)
+            GLES30.glVertexAttribPointer(4, 1, GLES30.GL_FLOAT, false, 32, 28)
+            GLES30.glVertexAttribDivisor(4, 1)
+
+            GLES30.glBindVertexArray(0)
+            uploaded = true
+        }
+        GLES30.glBindVertexArray(vao[0])
+        GLES30.glDrawArraysInstanced(GLES30.GL_TRIANGLE_STRIP, 0, 4, count)
+        GLES30.glBindVertexArray(0)
+    }
 }

@@ -97,7 +97,43 @@ object DeepSpaceCatalog {
         star("star_deneb", "Deneb", "Alpha Cygni · HIP 102098", 310.358, 45.280, 2615.0, "A2Ia", 8525.0, 203.0, 19.0, 196000.0, 1.25, -8.38, 0xFFE6F0FF, "One of the most luminous stars in the Milky Way, tail of Cygnus."),
         star("star_schedar", "Schedar", "Alpha Cassiopeiae · HIP 3179", 10.127, 56.537, 228.0, "K0IIIa", 4530.0, 45.4, 4.0, 676.0, 2.24, -1.99, 0xFFFFB76E, "Orange giant in Cassiopeia."),
         star("star_caph", "Caph", "Beta Cassiopeiae · HIP 746", 2.295, 59.150, 54.7, "F2III", 7079.0, 3.5, 1.91, 27.3, 2.28, 1.16, 0xFFFFF4DC, "Delta Scuti variable giant star in Cassiopeia."),
-        star("star_acrux", "Acrux", "Alpha Crucis · HIP 60718", 186.650, -63.099, 321.0, "B0.5IV", 28000.0, 7.8, 17.8, 25000.0, 0.76, -4.19, 0xFF93BEFF, "Brightest star of the Southern Cross (Crux).")
+        star("star_acrux", "Acrux", "Alpha Crucis · HIP 60718", 186.650, -63.099, 321.0, "B0.5IV", 28000.0, 7.8, 17.8, 25000.0, 0.76, -4.19, 0xFF93BEFF, "Brightest star of the Southern Cross (Crux)."),
+        // Additional real constellation anchor stars (Hipparcos/Gaia)
+        star("star_phecda", "Phecda", "Gamma Ursae Majoris · HIP 58001", 178.458, 53.695, 83.2, "A0Ve", 9355.0, 3.04, 2.94, 65.0, 2.44, 0.40, 0xFFD9EAFF, "Lower-left bowl star of the Big Dipper in Ursa Major."),
+        star("star_megrez", "Megrez", "Delta Ursae Majoris · HIP 59774", 183.856, 57.033, 80.5, "A3V", 9480.0, 1.4, 1.63, 14.0, 3.31, 1.34, 0xFFE2EEFF, "Faintest of the seven Big Dipper stars, joining bowl and handle."),
+        star("star_alioth", "Alioth", "Epsilon Ursae Majoris · HIP 62956", 193.507, 55.960, 82.6, "A1III-IVp", 9020.0, 4.14, 2.91, 102.0, 1.77, -0.21, 0xFFDCEBFF, "Brightest star in Ursa Major and chemically peculiar Ap star."),
+        star("star_kochab", "Kochab", "Beta Ursae Minoris · HIP 72607", 222.676, 74.156, 130.9, "K4III", 4030.0, 42.1, 2.2, 390.0, 2.08, -0.94, 0xFFFFA55C, "Bright orange giant guarding the Little Dipper's bowl."),
+        star("star_pherkad", "Pherkad", "Gamma Ursae Minoris · HIP 75097", 230.182, 71.834, 487.0, "A3Iab", 8280.0, 15.0, 4.8, 1100.0, 3.05, -2.82, 0xFFE6F0FF, "Shell star paired with Kochab as the 'Guardians of the Pole'."),
+        star("star_navi", "Gamma Cassiopeiae", "Navi · HIP 4427", 14.177, 60.717, 550.0, "B0.5IVpe", 25000.0, 10.0, 17.0, 34000.0, 2.47, -3.66, 0xFF9AC4FF, "Prototype Be emission-line star at the center of Cassiopeia's W."),
+        star("star_ruchbah", "Ruchbah", "Delta Cassiopeiae · HIP 6686", 21.454, 60.235, 99.4, "A5IV", 8400.0, 3.9, 2.5, 63.0, 2.68, 0.26, 0xFFE4EEFF, "Eclipsing binary star forming the eastern inflection of Cassiopeia."),
+        star("star_segin", "Segin", "Epsilon Cassiopeiae · HIP 8886", 28.599, 63.670, 410.0, "B3III", 15174.0, 6.2, 6.5, 2500.0, 3.37, -2.12, 0xFFB8D6FF, "Blue-white giant marking the eastern tip of Cassiopeia."),
+        star("star_sadr", "Sadr", "Gamma Cygni · HIP 100453", 305.557, 40.257, 1800.0, "F8Iab", 5790.0, 150.0, 12.0, 33000.0, 2.23, -6.48, 0xFFFFEFC8, "Luminous yellow supergiant at the heart of the Northern Cross."),
+        star("star_gienah_cyg", "Gienah Cygni", "Epsilon Cygni · HIP 102488", 311.553, 33.970, 72.7, "K0III", 4710.0, 10.8, 2.0, 62.0, 2.48, 0.74, 0xFFFFC884, "Orange giant marking the eastern wing of Cygnus."),
+        star("star_fawaris", "Al Fawaris", "Delta Cygni · HIP 97165", 296.244, 45.131, 165.0, "B9.5III", 10150.0, 5.1, 2.93, 155.0, 2.87, -0.66, 0xFFD8EAFF, "Triple star system marking the western wing of Cygnus."),
+        star("star_albireo", "Albireo", "Beta Cygni · HIP 95947", 292.680, 27.960, 430.0, "K3II+B8V", 4270.0, 69.0, 5.2, 1200.0, 3.08, -2.52, 0xFFFFB266, "Famous gold-and-sapphire visual double star at Cygnus's beak."),
+        star("star_sheliak", "Sheliak", "Beta Lyrae · HIP 92420", 282.520, 33.363, 960.0, "B8II", 13300.0, 15.2, 13.2, 20000.0, 3.52, -3.82, 0xFFBED8FF, "Prototype interacting eclipsing binary in Lyra."),
+        star("star_sulafat", "Sulafat", "Gamma Lyrae · HIP 93194", 284.736, 32.690, 620.0, "B9III", 10000.0, 15.4, 5.8, 2430.0, 3.25, -3.15, 0xFFD5E8FF, "Blue-white giant forming the base of Lyra's parallelogram."),
+        star("star_tarazed", "Tarazed", "Gamma Aquilae · HIP 97278", 296.565, 10.613, 395.0, "K3II", 4210.0, 95.0, 5.7, 2550.0, 2.72, -2.70, 0xFFFFAE60, "Orange bright giant flanking Altair in Aquila."),
+        star("star_alshain", "Alshain", "Beta Aquilae · HIP 98036", 298.828, 6.407, 44.7, "G8IV", 5100.0, 3.1, 1.3, 6.0, 3.71, 3.03, 0xFFFFDE9D, "Yellow subgiant south of Altair."),
+        star("star_shaula", "Shaula", "Lambda Scorpii · HIP 85927", 263.402, -37.104, 570.0, "B2IV", 25000.0, 8.8, 14.5, 36300.0, 1.62, -4.60, 0xFF9AC5FF, "Triple blue subgiant system marking the stinger of Scorpius."),
+        star("star_sargas", "Sargas", "Theta Scorpii · HIP 86228", 264.330, -42.998, 300.0, "F0II", 7268.0, 26.0, 5.7, 1834.0, 1.86, -2.96, 0xFFF3F6FF, "Luminous yellow-white bright giant in Scorpius's tail."),
+        star("star_dschubba", "Dschubba", "Delta Scorpii · HIP 78401", 240.083, -22.622, 444.0, "B0.3IV", 27400.0, 6.7, 13.0, 38000.0, 2.29, -3.38, 0xFF94C0FF, "Be-type hot binary forming the forehead of Scorpius."),
+        star("star_elnath", "Elnath", "Beta Tauri · HIP 25428", 81.573, 28.607, 134.0, "B7III", 13600.0, 4.2, 5.0, 700.0, 1.65, -1.42, 0xFFBDD8FF, "Bright blue-white giant marking the northern horn of Taurus."),
+        star("star_alcyone", "Alcyone", "Eta Tauri · HIP 17702", 56.871, 24.105, 440.0, "B7IIIe", 12258.0, 8.2, 5.9, 2400.0, 2.87, -2.78, 0xFFC5DEFF, "Brightest star of the Pleiades open cluster in Taurus."),
+        star("star_denebola", "Denebola", "Beta Leonis · HIP 57632", 177.265, 14.572, 35.9, "A3Va", 8500.0, 1.73, 1.78, 15.0, 2.14, 1.93, 0xFFE3EEFF, "Rapidly rotating A-type star marking the tail of Leo."),
+        star("star_algieba", "Algieba", "Gamma Leonis · HIP 50583", 154.993, 19.841, 130.0, "K1IIIb", 4470.0, 31.9, 1.23, 320.0, 2.08, -0.92, 0xFFFFBC72, "Binary orange-giant star in Leo's Sickle."),
+        star("star_adhara", "Adhara", "Epsilon Canis Majoris · HIP 33579", 104.656, -28.972, 430.0, "B2II", 22900.0, 13.9, 12.6, 38700.0, 1.50, -4.10, 0xFFA2C9FF, "Brightest ultraviolet source in Earth's sky, in Canis Major."),
+        star("star_wezen", "Wezen", "Delta Canis Majoris · HIP 34444", 107.098, -26.393, 1600.0, "F8Ia", 5818.0, 215.0, 16.9, 82000.0, 1.83, -6.62, 0xFFFFF1CA, "Enormous yellow-white supergiant in Canis Major."),
+        star("star_mirzam", "Mirzam", "Beta Canis Majoris · HIP 30324", 95.675, -17.956, 493.0, "B1II-III", 23150.0, 9.7, 13.5, 26600.0, 1.98, -3.91, 0xFFA0C8FF, "Beta Cephei variable giant heralding the rise of Sirius."),
+        star("star_mimosa", "Mimosa", "Beta Crucis · HIP 62434", 191.930, -59.689, 280.0, "B0.5III", 27000.0, 8.4, 16.0, 34000.0, 1.25, -3.42, 0xFF96C2FF, "Second-brightest star of the Southern Cross."),
+        star("star_gacrux", "Gacrux", "Gamma Crucis · HIP 61084", 187.791, -57.113, 88.6, "M3.5III", 3689.0, 84.0, 1.5, 820.0, 1.64, -0.53, 0xFFFF7547, "Nearest M-type red giant to the Sun, top of the Southern Cross."),
+        star("star_imai", "Imai", "Delta Crucis · HIP 59747", 183.786, -58.749, 345.0, "B2IV", 22570.0, 8.0, 8.9, 10000.0, 2.79, -2.33, 0xFFA3CAFF, "Western crossbar star of Crux."),
+        star("star_hadar", "Hadar", "Beta Centauri · HIP 68702", 210.956, -60.373, 390.0, "B1III", 25000.0, 9.0, 12.02, 41700.0, 0.61, -4.78, 0xFF9AC5FF, "Triple blue giant system pointer star in Centaurus."),
+        star("star_castor", "Castor", "Alpha Geminorum · HIP 36850", 113.649, 31.888, 51.0, "A1V+A2Vm", 10286.0, 2.4, 2.76, 52.4, 1.58, 0.61, 0xFFD9EBFF, "Sextuple star system in Gemini."),
+        star("star_pollux", "Pollux", "Beta Geminorum · HIP 37826", 116.329, 28.026, 33.78, "K0III", 4666.0, 9.06, 1.91, 32.7, 1.14, 1.07, 0xFFFFC57B, "Closest giant star to Earth and brightest star in Gemini, hosting exoplanet Pollux b."),
+        star("star_alhena", "Alhena", "Gamma Geminorum · HIP 31681", 99.428, 16.399, 109.0, "A1.5IV+", 9260.0, 3.3, 2.8, 123.0, 1.93, -0.69, 0xFFDAE9FF, "Bright spectroscopic binary at Gemini's southern foot."),
+        star("star_mirfak", "Mirfak", "Alpha Persei · HIP 15863", 51.081, 49.861, 510.0, "F5Ib", 6350.0, 60.0, 8.5, 5000.0, 1.82, -4.15, 0xFFFFF2CF, "Yellow-white supergiant dominating the Alpha Persei open cluster."),
+        star("star_algol", "Algol", "Beta Persei · HIP 14576", 47.042, 40.956, 90.0, "B8V", 13000.0, 2.73, 3.17, 182.0, 2.12, -0.08, 0xFFC1DBFF, "Archetypal eclipsing binary variable ('Demon Star') in Perseus.")
     )
 
     val exoplanets: List<AstronomicalObject> = listOf(
@@ -819,7 +855,57 @@ object DeepSpaceCatalog {
         ConstellationSegment("Orion", "Ori", "star_rigel", "star_saiph"),
         // Ursa Major (Big Dipper)
         ConstellationSegment("Ursa Major", "UMa", "star_dubhe", "star_merak"),
-        ConstellationSegment("Ursa Major", "UMa", "star_merak", "star_mizar"),
-        ConstellationSegment("Ursa Major", "UMa", "star_mizar", "star_alkaid")
+        ConstellationSegment("Ursa Major", "UMa", "star_merak", "star_phecda"),
+        ConstellationSegment("Ursa Major", "UMa", "star_phecda", "star_megrez"),
+        ConstellationSegment("Ursa Major", "UMa", "star_megrez", "star_dubhe"),
+        ConstellationSegment("Ursa Major", "UMa", "star_megrez", "star_alioth"),
+        ConstellationSegment("Ursa Major", "UMa", "star_alioth", "star_mizar"),
+        ConstellationSegment("Ursa Major", "UMa", "star_mizar", "star_alkaid"),
+        // Ursa Minor
+        ConstellationSegment("Ursa Minor", "UMi", "star_polaris", "star_kochab"),
+        ConstellationSegment("Ursa Minor", "UMi", "star_kochab", "star_pherkad"),
+        ConstellationSegment("Ursa Minor", "UMi", "star_pherkad", "star_polaris"),
+        // Cassiopeia
+        ConstellationSegment("Cassiopeia", "Cas", "star_caph", "star_schedar"),
+        ConstellationSegment("Cassiopeia", "Cas", "star_schedar", "star_navi"),
+        ConstellationSegment("Cassiopeia", "Cas", "star_navi", "star_ruchbah"),
+        ConstellationSegment("Cassiopeia", "Cas", "star_ruchbah", "star_segin"),
+        // Cygnus (Northern Cross)
+        ConstellationSegment("Cygnus", "Cyg", "star_deneb", "star_sadr"),
+        ConstellationSegment("Cygnus", "Cyg", "star_sadr", "star_albireo"),
+        ConstellationSegment("Cygnus", "Cyg", "star_fawaris", "star_sadr"),
+        ConstellationSegment("Cygnus", "Cyg", "star_sadr", "star_gienah_cyg"),
+        // Lyra
+        ConstellationSegment("Lyra", "Lyr", "star_vega", "star_sheliak"),
+        ConstellationSegment("Lyra", "Lyr", "star_vega", "star_sulafat"),
+        ConstellationSegment("Lyra", "Lyr", "star_sheliak", "star_sulafat"),
+        // Aquila
+        ConstellationSegment("Aquila", "Aql", "star_tarazed", "star_altair"),
+        ConstellationSegment("Aquila", "Aql", "star_altair", "star_alshain"),
+        // Scorpius
+        ConstellationSegment("Scorpius", "Sco", "star_dschubba", "star_antares"),
+        ConstellationSegment("Scorpius", "Sco", "star_antares", "star_sargas"),
+        ConstellationSegment("Scorpius", "Sco", "star_sargas", "star_shaula"),
+        // Taurus
+        ConstellationSegment("Taurus", "Tau", "star_aldebaran", "star_elnath"),
+        ConstellationSegment("Taurus", "Tau", "star_aldebaran", "star_alcyone"),
+        // Leo
+        ConstellationSegment("Leo", "Leo", "star_algieba", "star_regulus"),
+        ConstellationSegment("Leo", "Leo", "star_regulus", "star_denebola"),
+        ConstellationSegment("Leo", "Leo", "star_algieba", "star_denebola"),
+        // Canis Major
+        ConstellationSegment("Canis Major", "CMa", "star_mirzam", "star_sirius"),
+        ConstellationSegment("Canis Major", "CMa", "star_sirius", "star_wezen"),
+        ConstellationSegment("Canis Major", "CMa", "star_wezen", "star_adhara"),
+        // Crux (Southern Cross)
+        ConstellationSegment("Crux", "Cru", "star_gacrux", "star_acrux"),
+        ConstellationSegment("Crux", "Cru", "star_imai", "star_mimosa"),
+        // Centaurus
+        ConstellationSegment("Centaurus", "Cen", "star_alpha_cen_a", "star_hadar"),
+        // Gemini
+        ConstellationSegment("Gemini", "Gem", "star_castor", "star_pollux"),
+        ConstellationSegment("Gemini", "Gem", "star_pollux", "star_alhena"),
+        // Perseus
+        ConstellationSegment("Perseus", "Per", "star_mirfak", "star_algol")
     )
 }

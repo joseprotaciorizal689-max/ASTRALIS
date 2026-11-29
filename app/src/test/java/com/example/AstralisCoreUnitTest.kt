@@ -284,10 +284,14 @@ class AstralisCoreUnitTest {
             com.example.renderer.ShaderSources.BLACKHOLE_FRAG,
             com.example.renderer.ShaderSources.STAR_VERT,
             com.example.renderer.ShaderSources.STAR_FRAG,
+            com.example.renderer.ShaderSources.STAR_STREAK_VERT,
+            com.example.renderer.ShaderSources.STAR_STREAK_FRAG,
             com.example.renderer.ShaderSources.DEEP_SKY_VOL_VERT,
             com.example.renderer.ShaderSources.DEEP_SKY_VOL_FRAG,
             com.example.renderer.ShaderSources.GALAXY_VERT,
             com.example.renderer.ShaderSources.GALAXY_FRAG,
+            com.example.renderer.ShaderSources.GALAXY_INST_VERT,
+            com.example.renderer.ShaderSources.GALAXY_INST_FRAG,
             com.example.renderer.ShaderSources.BLOOM_QUAD_VERT,
             com.example.renderer.ShaderSources.BLOOM_BRIGHT_FRAG,
             com.example.renderer.ShaderSources.BLOOM_BLUR_FRAG,
@@ -298,20 +302,29 @@ class AstralisCoreUnitTest {
         }
         assertTrue(com.example.renderer.ShaderSources.PLANET_FRAG.contains("uCamDistRatio"))
         assertTrue(com.example.renderer.ShaderSources.PLANET_FRAG.contains("uScreenCoverage"))
+        assertTrue(com.example.renderer.ShaderSources.PLANET_FRAG.contains("uPlanetDetailTex"))
+        assertTrue(com.example.renderer.ShaderSources.PLANET_FRAG.contains("uBiomeLut"))
+        assertTrue(com.example.renderer.ShaderSources.PLANET_FRAG.contains("uPlanetRingsTex"))
         assertTrue(com.example.renderer.ShaderSources.CLOUD_FRAG.contains("uCamDistRatio"))
         assertTrue(com.example.renderer.ShaderSources.RING_VERT.contains("uRingInner"))
         assertTrue(com.example.renderer.ShaderSources.RING_VERT.contains("uRingOuter"))
         assertTrue(com.example.renderer.ShaderSources.ATMO_FRAG.contains("uRimFalloff"))
+        assertTrue(com.example.renderer.ShaderSources.ATMO_FRAG.contains("uAtmoOpticalLut"))
         assertTrue(com.example.renderer.ShaderSources.BLACKHOLE_VERT.contains("uBoundFactor"))
         assertTrue(com.example.renderer.ShaderSources.BLACKHOLE_FRAG.contains("uBgTex"))
+        assertTrue(com.example.renderer.ShaderSources.BLACKHOLE_FRAG.contains("uLensingLut"))
         assertTrue(com.example.renderer.ShaderSources.BLACKHOLE_FRAG.contains("uSteps"))
         assertTrue(com.example.renderer.ShaderSources.BLACKHOLE_FRAG.contains("uDiskNormal"))
+        assertTrue(com.example.renderer.ShaderSources.BLACKHOLE_FRAG.contains("uVariant"))
         assertTrue(com.example.renderer.ShaderSources.DEEP_SKY_VOL_FRAG.contains("uVolSteps"))
         assertTrue(com.example.renderer.ShaderSources.DEEP_SKY_VOL_FRAG.contains("uVolDetail"))
         assertTrue(com.example.renderer.ShaderSources.DEEP_SKY_VOL_FRAG.contains("uScreenCoverage"))
         assertTrue(com.example.renderer.ShaderSources.DEEP_SKY_VOL_FRAG.contains("uDeepStyle"))
+        assertTrue(com.example.renderer.ShaderSources.DEEP_SKY_VOL_FRAG.contains("uGalSpiralTex"))
         assertTrue(com.example.renderer.ShaderSources.GALAXY_VERT.contains("aKind"))
         assertTrue(com.example.renderer.ShaderSources.GALAXY_VERT.contains("uMaxPointPx"))
+        assertTrue(com.example.renderer.ShaderSources.STAR_STREAK_VERT.contains("uWorldVelDir"))
+        assertTrue(com.example.renderer.ShaderSources.STAR_STREAK_VERT.contains("uStreakAmount"))
     }
 
     @Test
@@ -330,7 +343,79 @@ class AstralisCoreUnitTest {
             seed = 99L,
             particleCount = 240
         )
+        val instanced = com.example.renderer.DeepSkyCloudFactory.buildInstancedClusters(
+            style = com.example.core.astronomy.VisualStyle.GALAXY_BARRED,
+            primaryHex = 0x93C5FD,
+            secondaryHex = 0xFDE68A,
+            seed = 77L,
+            instanceCount = 128
+        )
         assertEquals(300, spiral.vertexCount)
         assertEquals(240, cluster.vertexCount)
+        assertEquals(128, instanced.instanceCount)
+    }
+
+    @Test
+    fun etc2KtxCodec_encodesAndReadsMipmappedKtx() {
+        val w = 32
+        val h = 32
+        val rgba = ByteArray(w * h * 4) { idx -> ((idx * 37) and 0xFF).toByte() }
+        val baos = java.io.ByteArrayOutputStream()
+        com.example.renderer.Etc2KtxCodec.writeKtxEtc2Rgba8(baos, w, h, rgba, generateMipmaps = true)
+        val ktx = com.example.renderer.Etc2KtxCodec.readKtx(java.io.ByteArrayInputStream(baos.toByteArray()))!!
+        assertEquals(w, ktx.width)
+        assertEquals(h, ktx.height)
+        assertEquals(6, ktx.mips.size) // 32, 16, 8, 4, 2, 1
+        assertEquals(0x9278, ktx.glInternalFormat) // GL_COMPRESSED_RGBA8_ETC2_EAC
+        assertTrue(ktx.mips.all { it.data.isNotEmpty() && it.data.size % 16 == 0 })
+    }
+
+    @Test
+    fun lookupTables_roundTripFiniteScientificValues() {
+        val bhLut = com.example.renderer.LookupTableGenerator.generateBlackHoleLensingLut(width = 64, height = 32)
+        val atmoLut = com.example.renderer.LookupTableGenerator.generateAtmosphereOpticalLut(width = 64, height = 32)
+        val biomeLut = com.example.renderer.LookupTableGenerator.generateBiomeAtlasLut(width = 64, height = 32)
+
+        val baos = java.io.ByteArrayOutputStream()
+        com.example.renderer.LookupTableGenerator.writeLut(baos, bhLut.width, bhLut.height, bhLut.format, bhLut.rawBytes)
+        val decoded = com.example.renderer.LookupTableGenerator.readLut(java.io.ByteArrayInputStream(baos.toByteArray()))!!
+        assertEquals(64, decoded.width)
+        assertEquals(32, decoded.height)
+        assertEquals(com.example.renderer.LookupTableGenerator.FORMAT_RGBA16F, decoded.format)
+
+        val buf = java.nio.ByteBuffer.wrap(decoded.rawBytes).order(java.nio.ByteOrder.LITTLE_ENDIAN)
+        var maxBoost = 0f
+        while (buf.hasRemaining()) {
+            val f = com.example.renderer.LookupTableGenerator.halfBitsToFloat(buf.short)
+            assertFalse("LUT contains NaN", f.isNaN())
+            assertFalse("LUT contains Inf", f.isInfinite())
+            if (f > maxBoost) maxBoost = f
+        }
+        assertTrue("Black hole lensing LUT should encode >1.5 deflection/boost", maxBoost > 1.5f)
+        assertEquals(64 * 32 * 8, atmoLut.rawBytes.size)
+        assertEquals(64 * 32 * 4, biomeLut.rawBytes.size)
+    }
+
+    @Test
+    fun fastTravel_exposesVelocityVectorDuringWarpAndResetsOnArrival() {
+        val lookup = DeepSpaceCatalog.allObjects.associateBy { it.id }
+        val earth = lookup["sol_earth"]!!
+        val sun = lookup["sol_sun"]!!
+        val sirius = lookup["star_sirius"]!!
+        val camera = UniverseCamera()
+        camera.initializeAtEarth(
+            OrbitalMechanics.resolveWorldCoord(earth, lookup, 0.0),
+            OrbitalMechanics.resolveWorldCoord(sun, lookup, 0.0)
+        )
+        val ft = FastTravelController()
+        ft.beginTravel(camera, sirius, sirius.baseCoord)
+        val stMid = ft.update(0.25, camera, sirius.baseCoord)
+        assertTrue(stMid.isActive)
+        assertTrue("Velocity vector must be non-zero mid-warp", ft.currentVelocityVecKmPerSec.length() > 1e6)
+
+        for (i in 0 until 400) {
+            if (!ft.update(0.02, camera, sirius.baseCoord).isActive) break
+        }
+        assertEquals(0.0, ft.currentVelocityVecKmPerSec.length(), 1e-6)
     }
 }

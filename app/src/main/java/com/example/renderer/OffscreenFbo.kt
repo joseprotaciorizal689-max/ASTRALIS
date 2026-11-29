@@ -20,13 +20,36 @@ class OffscreenFbo(private val label: String) {
         private set
     var isComplete: Boolean = false
         private set
+    var isHdrHalfFloat: Boolean = false
+        private set
 
-    fun ensureSize(targetWidth: Int, targetHeight: Int, withDepth: Boolean): Boolean {
+    fun ensureSize(
+        targetWidth: Int,
+        targetHeight: Int,
+        withDepth: Boolean,
+        preferHalfFloat: Boolean = false
+    ): Boolean {
         val w = targetWidth.coerceAtLeast(1)
         val h = targetHeight.coerceAtLeast(1)
-        if (isComplete && w == width && h == height && (withDepth == (depthRboId != 0))) {
+        if (isComplete &&
+            w == width &&
+            h == height &&
+            withDepth == (depthRboId != 0) &&
+            preferHalfFloat == isHdrHalfFloat
+        ) {
             return true
         }
+
+        if (preferHalfFloat && allocate(w, h, withDepth, useHalfFloat = true)) {
+            return true
+        }
+        if (preferHalfFloat) {
+            Log.w("AstralisGL", "OffscreenFbo '$label' half-float unsupported on GPU, falling back to RGBA8")
+        }
+        return allocate(w, h, withDepth, useHalfFloat = false)
+    }
+
+    private fun allocate(w: Int, h: Int, withDepth: Boolean, useHalfFloat: Boolean): Boolean {
         release()
 
         val fbos = IntArray(1)
@@ -36,16 +59,19 @@ class OffscreenFbo(private val label: String) {
         fboId = fbos[0]
         colorTexId = texs[0]
 
+        val internalFmt = if (useHalfFloat) GLES30.GL_RGBA16F else GLES30.GL_RGBA8
+        val pixelType = if (useHalfFloat) GLES30.GL_HALF_FLOAT else GLES30.GL_UNSIGNED_BYTE
+
         GLES30.glBindTexture(GLES30.GL_TEXTURE_2D, colorTexId)
         GLES30.glTexImage2D(
             GLES30.GL_TEXTURE_2D,
             0,
-            GLES30.GL_RGBA8,
+            internalFmt,
             w,
             h,
             0,
             GLES30.GL_RGBA,
-            GLES30.GL_UNSIGNED_BYTE,
+            pixelType,
             null
         )
         GLES30.glTexParameteri(GLES30.GL_TEXTURE_2D, GLES30.GL_TEXTURE_MIN_FILTER, GLES30.GL_LINEAR)
@@ -82,7 +108,10 @@ class OffscreenFbo(private val label: String) {
         GLES30.glBindFramebuffer(GLES30.GL_FRAMEBUFFER, 0)
 
         if (status != GLES30.GL_FRAMEBUFFER_COMPLETE) {
-            Log.e("AstralisGL", "OffscreenFbo '$label' incomplete: 0x${status.toString(16)} (${w}x$h)")
+            Log.e(
+                "AstralisGL",
+                "OffscreenFbo '$label' incomplete (halfFloat=$useHalfFloat): 0x${status.toString(16)} (${w}x$h)"
+            )
             release()
             return false
         }
@@ -90,6 +119,7 @@ class OffscreenFbo(private val label: String) {
         width = w
         height = h
         isComplete = true
+        isHdrHalfFloat = useHalfFloat
         return true
     }
 
@@ -114,5 +144,6 @@ class OffscreenFbo(private val label: String) {
         width = 0
         height = 0
         isComplete = false
+        isHdrHalfFloat = false
     }
 }

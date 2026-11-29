@@ -27,11 +27,13 @@ data class GraphicsSettings(
     val resolutionScale: Float = 0.90f,
     val starCountLimit: Int = 3500,
     val starBrightness: Float = 1.0f,
+    val starStreakIntensity: Float = 1.0f,
     val surfaceDetailQuality: Int = 2, // 1=Fast, 2=Standard, 3=High
     val atmosphereQuality: Int = 2, // 0=Off, 1=Simple, 2=Rayleigh+Mie
     val cloudLayerEnabled: Boolean = true,
     val hdrBloomEnabled: Boolean = true,
     val volumetricNebulaDetail: Int = 2, // 1=Low, 2=Medium, 3=High
+    val galaxyDetailQuality: Int = 2, // 1=Fast, 2=Balanced, 3=High/Instanced
     val blackHoleLensingQuality: Int = 2, // 1=Fast, 2=Relativistic Doppler
     val targetFps: Int = 60,
     val adaptiveQualityEnabled: Boolean = true
@@ -45,11 +47,13 @@ data class GraphicsSettings(
                     resolutionScale = 0.70f,
                     starCountLimit = 1800,
                     starBrightness = 0.95f,
+                    starStreakIntensity = 0.75f,
                     surfaceDetailQuality = 1,
                     atmosphereQuality = 1,
                     cloudLayerEnabled = false,
                     hdrBloomEnabled = false,
                     volumetricNebulaDetail = 1,
+                    galaxyDetailQuality = 1,
                     blackHoleLensingQuality = 1,
                     targetFps = 30
                 )
@@ -58,11 +62,13 @@ data class GraphicsSettings(
                     resolutionScale = 0.85f,
                     starCountLimit = 3200,
                     starBrightness = 1.0f,
+                    starStreakIntensity = 1.0f,
                     surfaceDetailQuality = 2,
                     atmosphereQuality = 2,
                     cloudLayerEnabled = true,
                     hdrBloomEnabled = true,
                     volumetricNebulaDetail = 2,
+                    galaxyDetailQuality = 2,
                     blackHoleLensingQuality = 1,
                     targetFps = 60
                 )
@@ -71,11 +77,13 @@ data class GraphicsSettings(
                     resolutionScale = 1.0f,
                     starCountLimit = 4800,
                     starBrightness = 1.05f,
+                    starStreakIntensity = 1.0f,
                     surfaceDetailQuality = 3,
                     atmosphereQuality = 2,
                     cloudLayerEnabled = true,
                     hdrBloomEnabled = true,
                     volumetricNebulaDetail = 2,
+                    galaxyDetailQuality = 3,
                     blackHoleLensingQuality = 2,
                     targetFps = 60
                 )
@@ -84,11 +92,13 @@ data class GraphicsSettings(
                     resolutionScale = 1.0f,
                     starCountLimit = 6000,
                     starBrightness = 1.15f,
+                    starStreakIntensity = 1.15f,
                     surfaceDetailQuality = 3,
                     atmosphereQuality = 2,
                     cloudLayerEnabled = true,
                     hdrBloomEnabled = true,
                     volumetricNebulaDetail = 3,
+                    galaxyDetailQuality = 3,
                     blackHoleLensingQuality = 2,
                     targetFps = 90
                 )

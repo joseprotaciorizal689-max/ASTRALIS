@@ -191,3 +191,77 @@ class DynamicLineBatch(maxVertices: Int = 8192) {
         GLES30.glBindVertexArray(0)
     }
 }
+
+/**
+ * GPU-instanced star billboard / warp-streak batch using OpenGL ES 3.0 glDrawArraysInstanced.
+ * Quad attribute loc 0: vec2(across [-1..1], alongTail [0..1])
+ * Instance attributes (7 floats = 28 bytes):
+ *   loc 1: vec3 aStarPos
+ *   loc 2: vec3 aStarColor
+ *   loc 3: float aStarSize
+ */
+class StarStreakMesh(maxStars: Int = 7000) {
+    private val vao = IntArray(1)
+    private val quadVbo = IntArray(1)
+    private val instanceVbo = IntArray(1)
+    private val maxFloats = maxStars * 7
+    private var uploadedCount = 0
+
+    init {
+        val quad = floatArrayOf(
+            -1f, 0f,
+             1f, 0f,
+            -1f, 1f,
+             1f, 1f
+        )
+        val qBuf = ByteBuffer.allocateDirect(quad.size * 4).order(ByteOrder.nativeOrder()).asFloatBuffer()
+        qBuf.put(quad).position(0)
+
+        GLES30.glGenVertexArrays(1, vao, 0)
+        GLES30.glGenBuffers(1, quadVbo, 0)
+        GLES30.glGenBuffers(1, instanceVbo, 0)
+
+        GLES30.glBindVertexArray(vao[0])
+
+        GLES30.glBindBuffer(GLES30.GL_ARRAY_BUFFER, quadVbo[0])
+        GLES30.glBufferData(GLES30.GL_ARRAY_BUFFER, quad.size * 4, qBuf, GLES30.GL_STATIC_DRAW)
+        GLES30.glEnableVertexAttribArray(0)
+        GLES30.glVertexAttribPointer(0, 2, GLES30.GL_FLOAT, false, 8, 0)
+
+        GLES30.glBindBuffer(GLES30.GL_ARRAY_BUFFER, instanceVbo[0])
+        GLES30.glBufferData(GLES30.GL_ARRAY_BUFFER, maxFloats * 4, null, GLES30.GL_DYNAMIC_DRAW)
+
+        GLES30.glEnableVertexAttribArray(1)
+        GLES30.glVertexAttribPointer(1, 3, GLES30.GL_FLOAT, false, 28, 0)
+        GLES30.glVertexAttribDivisor(1, 1)
+
+        GLES30.glEnableVertexAttribArray(2)
+        GLES30.glVertexAttribPointer(2, 3, GLES30.GL_FLOAT, false, 28, 12)
+        GLES30.glVertexAttribDivisor(2, 1)
+
+        GLES30.glEnableVertexAttribArray(3)
+        GLES30.glVertexAttribPointer(3, 1, GLES30.GL_FLOAT, false, 28, 24)
+        GLES30.glVertexAttribDivisor(3, 1)
+
+        GLES30.glBindVertexArray(0)
+    }
+
+    fun uploadInstances(starData: FloatBuffer, count: Int) {
+        val clamped = count.coerceIn(0, maxFloats / 7)
+        uploadedCount = clamped
+        if (clamped == 0) return
+        starData.position(0)
+        GLES30.glBindBuffer(GLES30.GL_ARRAY_BUFFER, instanceVbo[0])
+        GLES30.glBufferSubData(GLES30.GL_ARRAY_BUFFER, 0, clamped * 28, starData)
+        GLES30.glBindBuffer(GLES30.GL_ARRAY_BUFFER, 0)
+    }
+
+    fun drawInstanced(count: Int = uploadedCount) {
+        val drawCount = count.coerceIn(0, uploadedCount)
+        if (drawCount <= 0) return
+        GLES30.glBindVertexArray(vao[0])
+        GLES30.glDrawArraysInstanced(GLES30.GL_TRIANGLE_STRIP, 0, 4, drawCount)
+        GLES30.glBindVertexArray(0)
+    }
+}
+

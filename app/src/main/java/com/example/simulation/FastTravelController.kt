@@ -45,6 +45,9 @@ class FastTravelController {
     private var arrivalDistanceKm: Double = 1000.0
     private var lastFrameCoord: CosmicCoord = CosmicCoord.ORIGIN
     private var currentSpeedKmPerSec: Double = 0.0
+    @Volatile
+    var currentVelocityVecKmPerSec: Vec3d = Vec3d.ZERO
+        private set
 
     fun beginTravel(
         camera: UniverseCamera,
@@ -69,6 +72,8 @@ class FastTravelController {
         val logDist = ln(max(distKm / 1000.0, 2.0))
         totalDurationSec = (1.3 + logDist * 0.065).coerceIn(1.6, 4.4)
         elapsedSec = 0.0
+        currentSpeedKmPerSec = 0.0
+        currentVelocityVecKmPerSec = Vec3d.ZERO
     }
 
     fun cancel(camera: UniverseCamera) {
@@ -76,6 +81,8 @@ class FastTravelController {
         isActive = false
         camera.mode = CameraMode.FREE_FLIGHT
         targetObject = null
+        currentSpeedKmPerSec = 0.0
+        currentVelocityVecKmPerSec = Vec3d.ZERO
     }
 
     fun skipToDestination(camera: UniverseCamera, liveDestinationCoord: CosmicCoord) {
@@ -83,6 +90,8 @@ class FastTravelController {
         isActive = false
         camera.focusOnObject(dest, liveDestinationCoord, enterOrbit = true)
         targetObject = null
+        currentSpeedKmPerSec = 0.0
+        currentVelocityVecKmPerSec = Vec3d.ZERO
     }
 
     fun update(
@@ -126,9 +135,13 @@ class FastTravelController {
             startCoord.lerp(finalLandingCoord, easeT)
         }
 
-        val stepDistKm = newCoord.distanceKmTo(lastFrameCoord)
+        val stepDeltaKm = newCoord.deltaKmFrom(lastFrameCoord)
+        val stepDistKm = stepDeltaKm.length()
         if (!isPaused && dtSeconds > 0.0005) {
             currentSpeedKmPerSec = stepDistKm / dtSeconds
+            currentVelocityVecKmPerSec = stepDeltaKm / dtSeconds
+        } else if (isPaused) {
+            currentVelocityVecKmPerSec = Vec3d.ZERO
         }
         lastFrameCoord = newCoord
         camera.coord = newCoord
@@ -147,6 +160,8 @@ class FastTravelController {
             isActive = false
             camera.focusOnObject(dest, liveDestinationCoord, enterOrbit = true)
             targetObject = null
+            currentSpeedKmPerSec = 0.0
+            currentVelocityVecKmPerSec = Vec3d.ZERO
             return FastTravelState(isActive = false)
         }
 

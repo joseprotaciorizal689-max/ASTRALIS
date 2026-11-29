@@ -1,5 +1,7 @@
 package com.example.data
 
+import android.content.Context
+import com.example.core.astronomy.AstronomicalAssetCatalog
 import com.example.core.astronomy.AstronomicalObject
 import com.example.core.astronomy.DeepSpaceCatalog
 import com.example.core.astronomy.ObjectType
@@ -13,16 +15,19 @@ import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.withContext
 
 /**
- * Unified offline-first astronomical repository backed by Room DB + deterministic procedural generation.
+ * Unified offline-first astronomical repository backed by Room DB + extended JSON asset catalog + deterministic procedural generation.
  */
 class UniverseRepository(
-    private val db: UniverseDatabase
+    private val db: UniverseDatabase,
+    private val context: Context? = null
 ) {
     private val astroDao = db.astronomicalDao()
     private val bookmarkDao = db.bookmarkDao()
 
     private val baseCatalog: List<AstronomicalObject> by lazy {
-        DeepSpaceCatalog.allObjects + ProceduralUniverseGenerator.generateDeepCosmicWeb(count = 48)
+        val assetObjects = context?.let { AstronomicalAssetCatalog.loadFromContext(it) }.orEmpty()
+        (DeepSpaceCatalog.allObjects + assetObjects + ProceduralUniverseGenerator.generateDeepCosmicWeb(count = 48))
+            .distinctBy { it.id }
     }
 
     private val dynamicProceduralCache = LinkedHashMap<String, AstronomicalObject>()

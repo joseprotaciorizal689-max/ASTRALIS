@@ -203,6 +203,12 @@ private fun GraphicsTab(
         onChange = { onUpdateGraphics(gfx.copy(preset = QualityPreset.CUSTOM, starBrightness = it)) }
     )
     SettingSliderRow(
+        label = "Warp & Flight Star Streaks (${String.format("%.0f%%", gfx.starStreakIntensity * 100f)})",
+        value = gfx.starStreakIntensity,
+        range = 0.0f..1.5f,
+        onChange = { onUpdateGraphics(gfx.copy(preset = QualityPreset.CUSTOM, starStreakIntensity = it)) }
+    )
+    SettingSliderRow(
         label = "Render Resolution Scale (${String.format("%.0f%%", gfx.resolutionScale * 100f)})",
         value = gfx.resolutionScale,
         range = 0.60f..1.0f,
@@ -220,6 +226,38 @@ private fun GraphicsTab(
                 FilterChip(
                     selected = sel,
                     onClick = { onUpdateGraphics(gfx.copy(preset = QualityPreset.CUSTOM, surfaceDetailQuality = level)) },
+                    label = { Text(label, style = MaterialTheme.typography.labelSmall) },
+                    colors = FilterChipDefaults.filterChipColors(
+                        selectedContainerColor = CyanTelemetry.copy(alpha = 0.22f),
+                        selectedLabelColor = CyanTelemetry,
+                        containerColor = CosmicObsidian,
+                        labelColor = TextSecondary
+                    ),
+                    border = BorderStroke(1.dp, if (sel) CyanTelemetry else CosmicBorder)
+                )
+            }
+        }
+    }
+    Row(
+        modifier = Modifier.fillMaxWidth(),
+        horizontalArrangement = Arrangement.SpaceBetween,
+        verticalAlignment = Alignment.CenterVertically
+    ) {
+        Text("Galaxy Structure Detail", style = MaterialTheme.typography.bodyMedium, color = TextPrimary)
+        Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+            listOf(1 to "Fast", 2 to "Std", 3 to "Inst").forEach { (level, label) ->
+                val sel = gfx.galaxyDetailQuality == level
+                FilterChip(
+                    selected = sel,
+                    onClick = {
+                        onUpdateGraphics(
+                            gfx.copy(
+                                preset = QualityPreset.CUSTOM,
+                                galaxyDetailQuality = level,
+                                volumetricNebulaDetail = level
+                            )
+                        )
+                    },
                     label = { Text(label, style = MaterialTheme.typography.labelSmall) },
                     colors = FilterChipDefaults.filterChipColors(
                         selectedContainerColor = CyanTelemetry.copy(alpha = 0.22f),
