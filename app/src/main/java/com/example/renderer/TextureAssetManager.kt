@@ -5,11 +5,14 @@ import android.opengl.GLES30
 import android.util.Log
 import java.nio.ByteBuffer
 import java.nio.ByteOrder
+import java.util.concurrent.ConcurrentLinkedQueue
+import java.util.concurrent.atomic.AtomicBoolean
 import kotlin.math.min
 
 /**
- * Manages GPU capability detection (ASTC, half-float FBOs, anisotropic filtering) and uploads
- * mipmapped ETC2 KTX textures + precomputed RGBA16F/RGBA8 lookup tables from `assets/` into OpenGL ES 3.0.
+ * Manages GPU capability detection (ASTC, half-float FBOs, anisotropic filtering), asynchronous
+ * off-thread asset decoding, and progressive GLES 3.0 upload of mipmapped ETC2 KTX textures +
+ * precomputed RGBA16F/RGBA8 lookup tables from `assets/` without stalling Frame 1.
  */
 class TextureAssetManager(private val context: Context) {
 
@@ -51,8 +54,129 @@ class TextureAssetManager(private val context: Context) {
     var planetBiomeLutTex: Int = 0
         private set
 
+    private enum class TargetSlot {
+        PLANET_BIOME_LUT,
+        ATMO_OPTICAL_LUT,
+        EARTH_GEOPHY,
+        PLANET_CLOUDS,
+        PLANET_DETAIL,
+        STAR_CORONA_PSF,
+        MARS_ALBEDO,
+        MOON_MARIA,
+        PLANET_RINGS,
+        BLACKHOLE_LENSING_LUT,
+        GALAXY_SPIRAL,
+        GALAXY_ELLIPTICAL,
+        NEBULA_FILAMENTS
+    }
+
+    private sealed class DecodedAsset(val slot: TargetSlot) {
+        class Ktx(
+            slot: TargetSlot,
+            val data: Etc2KtxCodec.KtxTextureData,
+            val repeatS: Boolean,
+            val repeatT: Boolean
+        ) : DecodedAsset(slot)
+
+        class Lut(
+            slot: TargetSlot,
+            val data: LookupTableGenerator.LutData
+        ) : DecodedAsset(slot)
+    }
+
+    private val pendingUploads = ConcurrentLinkedQueue<DecodedAsset>()
+    private val preloadStarted = AtomicBoolean(false)
+
+    @Volatile
+    private var preloadGeneration = 0
+
+    fun preloadAsync() {
+        if (!preloadStarted.compareAndSet(false, true)) return
+        val gen = preloadGeneration
+        Thread {
+            // Ordered by Frame-1 / Earth-view priority first, deep-space secondary assets after
+            val ktxSpecs = listOf(
+                Triple(TargetSlot.EARTH_GEOPHY, "textures/earth_geophy_map.ktx", true to false),
+                Triple(TargetSlot.PLANET_CLOUDS, "textures/planet_clouds.ktx", true to true),
+                Triple(TargetSlot.PLANET_DETAIL, "textures/planet_detail_noise.ktx", true to true),
+                Triple(TargetSlot.STAR_CORONA_PSF, "textures/star_corona_psf.ktx", false to false),
+                Triple(TargetSlot.MARS_ALBEDO, "textures/mars_albedo_topo.ktx", true to false),
+                Triple(TargetSlot.MOON_MARIA, "textures/moon_maria_topo.ktx", true to false),
+                Triple(TargetSlot.PLANET_RINGS, "textures/planet_rings.ktx", false to false),
+                Triple(TargetSlot.GALAXY_SPIRAL, "textures/galaxy_spiral_dust.ktx", false to false),
+                Triple(TargetSlot.GALAXY_ELLIPTICAL, "textures/galaxy_elliptical_irregular.ktx", false to false),
+                Triple(TargetSlot.NEBULA_FILAMENTS, "textures/nebula_filaments.ktx", true to true)
+            )
+            val lutSpecs = listOf(
+                TargetSlot.ATMO_OPTICAL_LUT to "luts/atmo_optical_depth.bin",
+                TargetSlot.BLACKHOLE_LENSING_LUT to "luts/blackhole_lensing.bin"
+            )
+
+            for ((slot, path) in lutSpecs) {
+                if (gen != preloadGeneration) return@Thread
+                val lut = runCatching {
+                    context.assets.open(path).use { LookupTableGenerator.readLut(it) }
+                }.getOrNull()
+                if (lut != null && gen == preloadGeneration) {
+                    pendingUploads.add(DecodedAsset.Lut(slot, lut))
+                } else if (lut == null) {
+                    Log.w("AstralisGL", "Missing or invalid LUT asset: $path")
+                }
+            }
+
+            for ((slot, path, wraps) in ktxSpecs) {
+                if (gen != preloadGeneration) return@Thread
+                val ktx = runCatching {
+                    context.assets.open(path).use { Etc2KtxCodec.readKtx(it) }
+                }.getOrNull()
+                if (ktx != null && ktx.mips.isNotEmpty() && gen == preloadGeneration) {
+                    pendingUploads.add(DecodedAsset.Ktx(slot, ktx, wraps.first, wraps.second))
+                } else if (ktx == null) {
+                    Log.w("AstralisGL", "Missing or invalid KTX asset: $path")
+                }
+            }
+        }.apply {
+            name = "AstralisAssetPreload"
+            isDaemon = true
+            start()
+        }
+    }
+
+    /**
+     * Fast GL initialization for Frame 1: detects GPU extensions, uploads the tiny 33 KB biome LUT,
+     * and kicks off off-thread preloading for all large KTX textures without blocking SurfaceSyncGroup.
+     */
+    fun initCoreSync() {
+        release()
+        pendingUploads.clear()
+        preloadGeneration++
+        preloadStarted.set(false)
+        detectGpuCapabilities()
+        planetBiomeLutTex = loadLutTexture("luts/planet_biome_lut.bin")
+        preloadAsync()
+    }
+
+    /**
+     * Uploads up to [maxCount] pre-decoded assets per frame on GLThread.
+     */
+    fun uploadNextPending(maxCount: Int = 2) {
+        var uploaded = 0
+        while (uploaded < maxCount) {
+            val next = pendingUploads.poll() ?: break
+            val texId = when (next) {
+                is DecodedAsset.Ktx -> uploadKtxData(next.data, next.repeatS, next.repeatT)
+                is DecodedAsset.Lut -> uploadLutData(next.data)
+            }
+            assignSlot(next.slot, texId)
+            uploaded++
+        }
+    }
+
     fun initAndUpload() {
         release()
+        pendingUploads.clear()
+        preloadGeneration++
+        preloadStarted.set(false)
         detectGpuCapabilities()
 
         galaxySpiralTex = loadKtxTexture("textures/galaxy_spiral_dust.ktx", repeatS = false, repeatT = false)
@@ -69,6 +193,24 @@ class TextureAssetManager(private val context: Context) {
         blackHoleLensingLutTex = loadLutTexture("luts/blackhole_lensing.bin")
         atmoOpticalDepthLutTex = loadLutTexture("luts/atmo_optical_depth.bin")
         planetBiomeLutTex = loadLutTexture("luts/planet_biome_lut.bin")
+    }
+
+    private fun assignSlot(slot: TargetSlot, texId: Int) {
+        when (slot) {
+            TargetSlot.PLANET_BIOME_LUT -> planetBiomeLutTex = texId
+            TargetSlot.ATMO_OPTICAL_LUT -> atmoOpticalDepthLutTex = texId
+            TargetSlot.EARTH_GEOPHY -> earthGeophyTex = texId
+            TargetSlot.PLANET_CLOUDS -> planetCloudsTex = texId
+            TargetSlot.PLANET_DETAIL -> planetDetailTex = texId
+            TargetSlot.STAR_CORONA_PSF -> starCoronaPsfTex = texId
+            TargetSlot.MARS_ALBEDO -> marsAlbedoTex = texId
+            TargetSlot.MOON_MARIA -> moonMariaTex = texId
+            TargetSlot.PLANET_RINGS -> planetRingsTex = texId
+            TargetSlot.BLACKHOLE_LENSING_LUT -> blackHoleLensingLutTex = texId
+            TargetSlot.GALAXY_SPIRAL -> galaxySpiralTex = texId
+            TargetSlot.GALAXY_ELLIPTICAL -> galaxyEllipticalTex = texId
+            TargetSlot.NEBULA_FILAMENTS -> nebulaFilamentsTex = texId
+        }
     }
 
     private fun detectGpuCapabilities() {
@@ -98,7 +240,14 @@ class TextureAssetManager(private val context: Context) {
             Log.w("AstralisGL", "Missing or invalid KTX asset: $assetPath")
             return 0
         }
+        return uploadKtxData(ktx, repeatS, repeatT)
+    }
 
+    private fun uploadKtxData(
+        ktx: Etc2KtxCodec.KtxTextureData,
+        repeatS: Boolean,
+        repeatT: Boolean
+    ): Int {
         val texIds = IntArray(1)
         GLES30.glGenTextures(1, texIds, 0)
         val texId = texIds[0]
@@ -146,7 +295,10 @@ class TextureAssetManager(private val context: Context) {
             Log.w("AstralisGL", "Missing or invalid LUT asset: $assetPath")
             return 0
         }
+        return uploadLutData(lut)
+    }
 
+    private fun uploadLutData(lut: LookupTableGenerator.LutData): Int {
         val texIds = IntArray(1)
         GLES30.glGenTextures(1, texIds, 0)
         val texId = texIds[0]

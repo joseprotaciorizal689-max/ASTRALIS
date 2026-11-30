@@ -104,23 +104,26 @@ class UniverseRenderer(
 
     private val texAssets = TextureAssetManager(context)
 
-    // Shader programs
-    private lateinit var planetProg: GlProgram
-    private lateinit var cloudProg: GlProgram
+    // Shader programs (lightweight Frame-1 shaders compiled eagerly; heavy/post-FX shaders compiled 1 stage/frame from Frame 2)
     private lateinit var atmoProg: GlProgram
-    private lateinit var ringProg: GlProgram
-    private lateinit var bhProg: GlProgram
     private lateinit var starProg: GlProgram
-    private lateinit var starStreakProg: GlProgram
-    private lateinit var deepSkyVolProg: GlProgram
     private lateinit var galaxyProg: GlProgram
-    private lateinit var galaxyInstProg: GlProgram
     private lateinit var lineProg: GlProgram
-    private lateinit var bloomBrightProg: GlProgram
-    private lateinit var bloomBlurProg: GlProgram
-    private lateinit var bloomCompositeProg: GlProgram
-    private lateinit var lumLogProg: GlProgram
-    private lateinit var lumDownProg: GlProgram
+
+    private var planetProg: GlProgram? = null
+    private var cloudProg: GlProgram? = null
+    private var ringProg: GlProgram? = null
+    private var bhProg: GlProgram? = null
+    private var starStreakProg: GlProgram? = null
+    private var deepSkyVolProg: GlProgram? = null
+    private var galaxyInstProg: GlProgram? = null
+    private var bloomBrightProg: GlProgram? = null
+    private var bloomBlurProg: GlProgram? = null
+    private var bloomCompositeProg: GlProgram? = null
+    private var lumLogProg: GlProgram? = null
+    private var lumDownProg: GlProgram? = null
+    private var deferredCompileStage = 0
+    private var frameNumber = 0
 
     // Offscreen render targets (resolution-scaled scene, black hole lensing snapshot, quarter-res bloom, + 16x16->4x4 luminance metering)
     private val sceneFbo = OffscreenFbo("scene")
@@ -142,8 +145,9 @@ class UniverseRenderer(
     private lateinit var lineBatch: DynamicLineBatch
     private lateinit var starStreakMesh: StarStreakMesh
 
-    // Background sky starfield VBO (cached; rebuilt only when sector/catalog/density changes)
-    private val skyStars = ProceduralUniverseGenerator.generateProceduralSkyStars(count = 6000)
+    // Background sky starfield VBO (generated off Main Thread; rebuilt when sector/catalog/density changes)
+    @Volatile
+    private var skyStars: List<ProceduralUniverseGenerator.ProceduralSkyStar> = emptyList()
     private var starVao = 0
     private var starVbo = 0
     private var skyStarFloats = FloatArray(0)
@@ -153,6 +157,17 @@ class UniverseRenderer(
     private var cachedStarCountLimit = -1
     private var cachedCatalogObjectCount = -1
     private var cachedStarTotalCount = 0
+
+    init {
+        texAssets.preloadAsync()
+        Thread {
+            skyStars = ProceduralUniverseGenerator.generateProceduralSkyStars(count = 6000)
+        }.apply {
+            name = "AstralisSkyStarGen"
+            isDaemon = true
+            start()
+        }
+    }
 
     // Deep-sky particle clouds & instanced clusters keyed by object ID
     private val deepSkyMeshes = ConcurrentHashMap<String, ParticleCloudMesh>()
@@ -213,24 +228,28 @@ class UniverseRenderer(
         gpuRendererName = rendererStr
         onGpuDetected(rendererStr)
 
-        texAssets.initAndUpload()
+        texAssets.initCoreSync()
 
-        planetProg = GlProgram(ShaderSources.PLANET_VERT, ShaderSources.PLANET_FRAG)
-        cloudProg = GlProgram(ShaderSources.CLOUD_VERT, ShaderSources.CLOUD_FRAG)
+        // Frame-1 lightweight programs only (keeps onSurfaceCreated well under SurfaceSyncGroup's 1000ms budget)
         atmoProg = GlProgram(ShaderSources.ATMO_VERT, ShaderSources.ATMO_FRAG)
-        ringProg = GlProgram(ShaderSources.RING_VERT, ShaderSources.RING_FRAG)
-        bhProg = GlProgram(ShaderSources.BLACKHOLE_VERT, ShaderSources.BLACKHOLE_FRAG)
         starProg = GlProgram(ShaderSources.STAR_VERT, ShaderSources.STAR_FRAG)
-        starStreakProg = GlProgram(ShaderSources.STAR_STREAK_VERT, ShaderSources.STAR_STREAK_FRAG)
-        deepSkyVolProg = GlProgram(ShaderSources.DEEP_SKY_VOL_VERT, ShaderSources.DEEP_SKY_VOL_FRAG)
         galaxyProg = GlProgram(ShaderSources.GALAXY_VERT, ShaderSources.GALAXY_FRAG)
-        galaxyInstProg = GlProgram(ShaderSources.GALAXY_INST_VERT, ShaderSources.GALAXY_INST_FRAG)
         lineProg = GlProgram(ShaderSources.LINE_VERT, ShaderSources.LINE_FRAG)
-        bloomBrightProg = GlProgram(ShaderSources.BLOOM_QUAD_VERT, ShaderSources.BLOOM_BRIGHT_FRAG)
-        bloomBlurProg = GlProgram(ShaderSources.BLOOM_QUAD_VERT, ShaderSources.BLOOM_BLUR_FRAG)
-        bloomCompositeProg = GlProgram(ShaderSources.BLOOM_QUAD_VERT, ShaderSources.BLOOM_COMPOSITE_FRAG)
-        lumLogProg = GlProgram(ShaderSources.BLOOM_QUAD_VERT, ShaderSources.LUMINANCE_LOG_FRAG)
-        lumDownProg = GlProgram(ShaderSources.BLOOM_QUAD_VERT, ShaderSources.LUMINANCE_DOWN_FRAG)
+
+        planetProg = null
+        cloudProg = null
+        ringProg = null
+        bhProg = null
+        starStreakProg = null
+        deepSkyVolProg = null
+        galaxyInstProg = null
+        bloomBrightProg = null
+        bloomBlurProg = null
+        bloomCompositeProg = null
+        lumLogProg = null
+        lumDownProg = null
+        deferredCompileStage = 0
+        frameNumber = 0
 
         sceneFbo.release()
         bgSnapshotFbo.release()
@@ -246,7 +265,8 @@ class UniverseRenderer(
         ringMesh = RingMesh()
         quadMesh = QuadMesh()
         lineBatch = DynamicLineBatch(maxVertices = 8192)
-        starStreakMesh = StarStreakMesh(maxStars = skyStars.size + 1024)
+        val maxStars = 6000 + 1024
+        starStreakMesh = StarStreakMesh(maxStars = maxStars)
 
         val vaos = IntArray(1)
         val vbos = IntArray(1)
@@ -255,11 +275,49 @@ class UniverseRenderer(
         starVao = vaos[0]
         starVbo = vbos[0]
 
-        val maxStars = skyStars.size + 1024
         skyStarFloats = FloatArray(maxStars * 7)
         starBuffer = ByteBuffer.allocateDirect(skyStarFloats.size * 4)
             .order(ByteOrder.nativeOrder())
             .asFloatBuffer()
+    }
+
+    private fun compileNextDeferredShader() {
+        when (deferredCompileStage) {
+            0 -> {
+                planetProg = GlProgram(ShaderSources.PLANET_VERT, ShaderSources.PLANET_FRAG)
+            }
+            1 -> {
+                cloudProg = GlProgram(ShaderSources.CLOUD_VERT, ShaderSources.CLOUD_FRAG)
+                bloomCompositeProg = GlProgram(ShaderSources.BLOOM_QUAD_VERT, ShaderSources.BLOOM_COMPOSITE_FRAG)
+            }
+            2 -> {
+                bloomBrightProg = GlProgram(ShaderSources.BLOOM_QUAD_VERT, ShaderSources.BLOOM_BRIGHT_FRAG)
+                bloomBlurProg = GlProgram(ShaderSources.BLOOM_QUAD_VERT, ShaderSources.BLOOM_BLUR_FRAG)
+            }
+            3 -> {
+                lumLogProg = GlProgram(ShaderSources.BLOOM_QUAD_VERT, ShaderSources.LUMINANCE_LOG_FRAG)
+                lumDownProg = GlProgram(ShaderSources.BLOOM_QUAD_VERT, ShaderSources.LUMINANCE_DOWN_FRAG)
+            }
+            4 -> {
+                starStreakProg = GlProgram(ShaderSources.STAR_STREAK_VERT, ShaderSources.STAR_STREAK_FRAG)
+                if (ringProg == null) {
+                    ringProg = GlProgram(ShaderSources.RING_VERT, ShaderSources.RING_FRAG)
+                }
+            }
+            5 -> {
+                galaxyInstProg = GlProgram(ShaderSources.GALAXY_INST_VERT, ShaderSources.GALAXY_INST_FRAG)
+            }
+            6 -> {
+                deepSkyVolProg = GlProgram(ShaderSources.DEEP_SKY_VOL_VERT, ShaderSources.DEEP_SKY_VOL_FRAG)
+            }
+            7 -> {
+                if (bhProg == null) {
+                    bhProg = GlProgram(ShaderSources.BLACKHOLE_VERT, ShaderSources.BLACKHOLE_FRAG)
+                }
+            }
+            else -> return
+        }
+        deferredCompileStage++
     }
 
     override fun onSurfaceChanged(gl: GL10?, width: Int, height: Int) {
@@ -269,6 +327,11 @@ class UniverseRenderer(
     }
 
     override fun onDrawFrame(gl: GL10?) {
+        frameNumber++
+        if (frameNumber > 1) {
+            texAssets.uploadNextPending(maxCount = 2)
+            compileNextDeferredShader()
+        }
         val nowNs = System.nanoTime()
         val dt = ((nowNs - lastFrameNs) / 1_000_000_000.0).coerceIn(0.001, 0.05)
         lastFrameNs = nowNs
@@ -389,18 +452,23 @@ class UniverseRenderer(
         var usingBloomFbo = false
         var usingLumFbo = false
         var hasBgSnapshot = false
-        if (wantsOffscreen && bloomCompositeProg.isValid) {
+        val compositeProg = bloomCompositeProg
+        val brightProg = bloomBrightProg
+        val blurProg = bloomBlurProg
+        val logProg = lumLogProg
+        val downProg = lumDownProg
+        if (frameNumber > 1 && wantsOffscreen && compositeProg?.isValid == true) {
             val sceneW = (viewportW * resScale).toInt().coerceAtLeast(320)
             val sceneH = (viewportH * resScale).toInt().coerceAtLeast(320)
             usingSceneFbo = sceneFbo.ensureSize(sceneW, sceneH, withDepth = true, preferHalfFloat = preferHdrFbo)
-            if (usingSceneFbo && gfx.hdrBloomEnabled && bloomBrightProg.isValid && bloomBlurProg.isValid) {
+            if (usingSceneFbo && gfx.hdrBloomEnabled && brightProg?.isValid == true && blurProg?.isValid == true) {
                 val bloomW = (sceneW / 4).coerceAtLeast(1)
                 val bloomH = (sceneH / 4).coerceAtLeast(1)
                 val useHdrBloom = sceneFbo.isHdrHalfFloat
                 usingBloomFbo = bloomFboA.ensureSize(bloomW, bloomH, withDepth = false, preferHalfFloat = useHdrBloom) &&
                     bloomFboB.ensureSize(bloomW, bloomH, withDepth = false, preferHalfFloat = useHdrBloom)
             }
-            if (usingSceneFbo && gfx.autoExposureEnabled && lumLogProg.isValid && lumDownProg.isValid) {
+            if (usingSceneFbo && gfx.autoExposureEnabled && logProg?.isValid == true && downProg?.isValid == true) {
                 usingLumFbo = lumFboA.ensureSize(16, 16, withDepth = false, preferHalfFloat = false) &&
                     lumFboB.ensureSize(4, 4, withDepth = false, preferHalfFloat = false)
             }
@@ -442,7 +510,9 @@ class UniverseRenderer(
 
         drawSkyStarsAndCatalogStars(allActive, dt)
         drawScientificSkyOverlays(resolvedWorldCoords)
-        drawDeepSkyVolumes(allActive, resolvedWorldCoords)
+        if (frameNumber > 1) {
+            drawDeepSkyVolumes(allActive, resolvedWorldCoords)
+        }
 
         // ============================================================
         // PASS 2: LOCAL SOLID BODIES (PLANETS, MOONS, STARS, BLACK HOLES)
@@ -506,25 +576,27 @@ class UniverseRenderer(
             GLES30.glDisable(GLES30.GL_CULL_FACE)
             GLES30.glDisable(GLES30.GL_BLEND)
 
-            if (usingLumFbo && lumLogProg.isValid && lumDownProg.isValid) {
+            val logP = lumLogProg
+            val downP = lumDownProg
+            if (usingLumFbo && logP != null && downP != null && logP.isValid && downP.isValid) {
                 lumFboA.bind()
-                if (lumLogProg.use()) {
+                if (logP.use()) {
                     GLES30.glActiveTexture(GLES30.GL_TEXTURE0)
                     GLES30.glBindTexture(GLES30.GL_TEXTURE_2D, sceneFbo.colorTexId)
-                    GLES30.glUniform1i(lumLogProg.uniform("uSceneTex"), 0)
+                    GLES30.glUniform1i(logP.uniform("uSceneTex"), 0)
                     GLES30.glUniform2f(
-                        lumLogProg.uniform("uTexelSize"),
+                        logP.uniform("uTexelSize"),
                         1f / 64f,
                         1f / 64f
                     )
                     quadMesh.draw()
                 }
                 lumFboB.bind()
-                if (lumDownProg.use()) {
+                if (downP.use()) {
                     GLES30.glActiveTexture(GLES30.GL_TEXTURE0)
                     GLES30.glBindTexture(GLES30.GL_TEXTURE_2D, lumFboA.colorTexId)
-                    GLES30.glUniform1i(lumDownProg.uniform("uSourceTex"), 0)
-                    GLES30.glUniform2f(lumDownProg.uniform("uTexelSize"), 1f / 16f, 1f / 16f)
+                    GLES30.glUniform1i(downP.uniform("uSourceTex"), 0)
+                    GLES30.glUniform2f(downP.uniform("uTexelSize"), 1f / 16f, 1f / 16f)
                     quadMesh.draw()
                 }
                 lumReadBuffer.clear()
@@ -548,21 +620,23 @@ class UniverseRenderer(
 
             val exposureLinear = autoExposure.currentExposure
 
-            if (usingBloomFbo) {
+            val brightP = bloomBrightProg
+            val blurP = bloomBlurProg
+            if (usingBloomFbo && brightP != null && blurP != null) {
                 // Bright highlight extract
                 bloomFboA.bind()
-                if (bloomBrightProg.use()) {
+                if (brightP.use()) {
                     GLES30.glActiveTexture(GLES30.GL_TEXTURE0)
                     GLES30.glBindTexture(GLES30.GL_TEXTURE_2D, sceneFbo.colorTexId)
-                    GLES30.glUniform1i(bloomBrightProg.uniform("uSceneTex"), 0)
-                    GLES30.glUniform1f(bloomBrightProg.uniform("uExposure"), exposureLinear)
+                    GLES30.glUniform1i(brightP.uniform("uSceneTex"), 0)
+                    GLES30.glUniform1f(brightP.uniform("uExposure"), exposureLinear)
                     quadMesh.draw()
                 }
 
                 // 3-pass separable Kawase bloom pyramid (A->B->A->B->A) for crisp optical halo around HDR emitters
-                if (bloomBlurProg.use()) {
-                    val stepSrcLoc = bloomBlurProg.uniform("uSourceTex")
-                    val stepVecLoc = bloomBlurProg.uniform("uTexelStep")
+                if (blurP.use()) {
+                    val stepSrcLoc = blurP.uniform("uSourceTex")
+                    val stepVecLoc = blurP.uniform("uTexelStep")
                     val passes = floatArrayOf(1.0f, 1.9f, 3.0f)
                     for (mult in passes) {
                         bloomFboB.bind()
@@ -583,21 +657,22 @@ class UniverseRenderer(
             // Composite to screen framebuffer 0 with ACES filmic tone mapping
             GLES30.glBindFramebuffer(GLES30.GL_FRAMEBUFFER, 0)
             GLES30.glViewport(0, 0, viewportW, viewportH)
-            if (bloomCompositeProg.use()) {
+            val compP = bloomCompositeProg
+            if (compP != null && compP.use()) {
                 GLES30.glActiveTexture(GLES30.GL_TEXTURE0)
                 GLES30.glBindTexture(GLES30.GL_TEXTURE_2D, sceneFbo.colorTexId)
-                GLES30.glUniform1i(bloomCompositeProg.uniform("uSceneTex"), 0)
+                GLES30.glUniform1i(compP.uniform("uSceneTex"), 0)
                 GLES30.glActiveTexture(GLES30.GL_TEXTURE1)
                 GLES30.glBindTexture(
                     GLES30.GL_TEXTURE_2D,
                     if (usingBloomFbo) bloomFboA.colorTexId else sceneFbo.colorTexId
                 )
-                GLES30.glUniform1i(bloomCompositeProg.uniform("uBloomTex"), 1)
+                GLES30.glUniform1i(compP.uniform("uBloomTex"), 1)
                 GLES30.glUniform1f(
-                    bloomCompositeProg.uniform("uBloomStrength"),
+                    compP.uniform("uBloomStrength"),
                     if (usingBloomFbo) 0.36f else 0.0f
                 )
-                GLES30.glUniform1f(bloomCompositeProg.uniform("uExposure"), exposureLinear)
+                GLES30.glUniform1f(compP.uniform("uExposure"), exposureLinear)
                 quadMesh.draw()
             }
             GLES30.glActiveTexture(GLES30.GL_TEXTURE0)
@@ -661,7 +736,8 @@ class UniverseRenderer(
 
     private fun drawSkyStarsAndCatalogStars(allActive: List<AstronomicalObject>, dtSeconds: Double) {
         val gfx = graphicsSettings
-        val skyLimit = min(skyStars.size, gfx.starCountLimit)
+        val currentSkyStars = skyStars
+        val skyLimit = min(currentSkyStars.size, gfx.starCountLimit)
         val camPc = camera.coord.sectorPc
 
         val needsStarRebuild = !starVboInitialized ||
@@ -676,7 +752,7 @@ class UniverseRenderer(
 
             // 1. Procedural all-sky / Milky Way band stars
             for (i in 0 until skyLimit) {
-                val st = skyStars[i]
+                val st = currentSkyStars[i]
                 val starCoord = CosmicCoord.fromEquatorialPc(st.raDeg, st.decDeg, st.distPc)
                 val deltaPc = starCoord.deltaPcFrom(camSectorCoord)
                 val len = deltaPc.length().coerceAtLeast(1e-6)
@@ -770,28 +846,29 @@ class UniverseRenderer(
         viewRotMat3[3] = viewMatrix[4]; viewRotMat3[4] = viewMatrix[5]; viewRotMat3[5] = viewMatrix[6]
         viewRotMat3[6] = viewMatrix[8]; viewRotMat3[7] = viewMatrix[9]; viewRotMat3[8] = viewMatrix[10]
 
-        if (starStreakProg.isValid && starStreakProg.use()) {
-            GLES30.glUniformMatrix4fv(starStreakProg.uniform("uViewProjMatrix"), 1, false, vpMatrix, 0)
-            GLES30.glUniformMatrix3fv(starStreakProg.uniform("uViewRotMatrix"), 1, false, viewRotMat3, 0)
-            GLES30.glUniform1f(starStreakProg.uniform("uProjScaleX"), projMatrix[0])
-            GLES30.glUniform1f(starStreakProg.uniform("uProjScaleY"), projMatrix[5])
+        val streakP = starStreakProg
+        if (streakP != null && streakP.isValid && streakP.use()) {
+            GLES30.glUniformMatrix4fv(streakP.uniform("uViewProjMatrix"), 1, false, vpMatrix, 0)
+            GLES30.glUniformMatrix3fv(streakP.uniform("uViewRotMatrix"), 1, false, viewRotMat3, 0)
+            GLES30.glUniform1f(streakP.uniform("uProjScaleX"), projMatrix[0])
+            GLES30.glUniform1f(streakP.uniform("uProjScaleY"), projMatrix[5])
             GLES30.glUniform3f(
-                starStreakProg.uniform("uWorldVelDir"),
+                streakP.uniform("uWorldVelDir"),
                 velDir.x.toFloat(),
                 velDir.y.toFloat(),
                 velDir.z.toFloat()
             )
-            GLES30.glUniform1f(starStreakProg.uniform("uStreakAmount"), streakAmount)
-            GLES30.glUniform2f(starStreakProg.uniform("uViewportSize"), renderTargetW.toFloat(), renderTargetH.toFloat())
-            GLES30.glUniform1f(starStreakProg.uniform("uPixelScale"), pixelScale)
-            GLES30.glUniform1f(starStreakProg.uniform("uStarBrightness"), gfx.starBrightness)
-            GLES30.glUniform1f(starStreakProg.uniform("uBloomEnabled"), if (gfx.hdrBloomEnabled) 1f else 0f)
+            GLES30.glUniform1f(streakP.uniform("uStreakAmount"), streakAmount)
+            GLES30.glUniform2f(streakP.uniform("uViewportSize"), renderTargetW.toFloat(), renderTargetH.toFloat())
+            GLES30.glUniform1f(streakP.uniform("uPixelScale"), pixelScale)
+            GLES30.glUniform1f(streakP.uniform("uStarBrightness"), gfx.starBrightness)
+            GLES30.glUniform1f(streakP.uniform("uBloomEnabled"), if (gfx.hdrBloomEnabled) 1f else 0f)
 
             val coronaTex = texAssets.starCoronaPsfTex
             GLES30.glActiveTexture(GLES30.GL_TEXTURE0)
             GLES30.glBindTexture(GLES30.GL_TEXTURE_2D, coronaTex)
-            GLES30.glUniform1i(starStreakProg.uniform("uStarCoronaTex"), 0)
-            GLES30.glUniform1f(starStreakProg.uniform("uHasStarTex"), if (coronaTex != 0) 1f else 0f)
+            GLES30.glUniform1i(streakP.uniform("uStarCoronaTex"), 0)
+            GLES30.glUniform1f(streakP.uniform("uHasStarTex"), if (coronaTex != 0) 1f else 0f)
 
             starStreakMesh.drawInstanced(cachedStarTotalCount)
             GLES30.glBindTexture(GLES30.GL_TEXTURE_2D, 0)
@@ -828,24 +905,25 @@ class UniverseRenderer(
             else -> 24
         }
 
-        val volModelLoc = deepSkyVolProg.uniform("uModelMatrix")
-        val volVpLoc = deepSkyVolProg.uniform("uViewProjMatrix")
-        val volCamRelLoc = deepSkyVolProg.uniform("uCamRelativePos")
-        val volRadiusLoc = deepSkyVolProg.uniform("uRenderRadius")
-        val volStyleLoc = deepSkyVolProg.uniform("uDeepStyle")
-        val volStepsLoc = deepSkyVolProg.uniform("uVolSteps")
-        val volDetailLoc = deepSkyVolProg.uniform("uVolDetail")
-        val volCoverageLoc = deepSkyVolProg.uniform("uScreenCoverage")
-        val volSeedLoc = deepSkyVolProg.uniform("uSeed")
-        val volArmsLoc = deepSkyVolProg.uniform("uArmCount")
-        val volDustRingLoc = deepSkyVolProg.uniform("uHasDustRing")
-        val volAlphaLoc = deepSkyVolProg.uniform("uAlpha")
-        val volPriLoc = deepSkyVolProg.uniform("uPrimaryColor")
-        val volSecLoc = deepSkyVolProg.uniform("uSecondaryColor")
-        val volSpiralTexLoc = deepSkyVolProg.uniform("uGalSpiralTex")
-        val volEllTexLoc = deepSkyVolProg.uniform("uGalEllTex")
-        val volNebTexLoc = deepSkyVolProg.uniform("uNebulaTex")
-        val volHasTexLoc = deepSkyVolProg.uniform("uHasDeepTex")
+        val volP = deepSkyVolProg
+        val volModelLoc = volP?.uniform("uModelMatrix") ?: -1
+        val volVpLoc = volP?.uniform("uViewProjMatrix") ?: -1
+        val volCamRelLoc = volP?.uniform("uCamRelativePos") ?: -1
+        val volRadiusLoc = volP?.uniform("uRenderRadius") ?: -1
+        val volStyleLoc = volP?.uniform("uDeepStyle") ?: -1
+        val volStepsLoc = volP?.uniform("uVolSteps") ?: -1
+        val volDetailLoc = volP?.uniform("uVolDetail") ?: -1
+        val volCoverageLoc = volP?.uniform("uScreenCoverage") ?: -1
+        val volSeedLoc = volP?.uniform("uSeed") ?: -1
+        val volArmsLoc = volP?.uniform("uArmCount") ?: -1
+        val volDustRingLoc = volP?.uniform("uHasDustRing") ?: -1
+        val volAlphaLoc = volP?.uniform("uAlpha") ?: -1
+        val volPriLoc = volP?.uniform("uPrimaryColor") ?: -1
+        val volSecLoc = volP?.uniform("uSecondaryColor") ?: -1
+        val volSpiralTexLoc = volP?.uniform("uGalSpiralTex") ?: -1
+        val volEllTexLoc = volP?.uniform("uGalEllTex") ?: -1
+        val volNebTexLoc = volP?.uniform("uNebulaTex") ?: -1
+        val volHasTexLoc = volP?.uniform("uHasDeepTex") ?: -1
 
         val pointScaleLoc = galaxyProg.uniform("uPointScale")
         val maxPointPxLoc = galaxyProg.uniform("uMaxPointPx")
@@ -866,6 +944,7 @@ class UniverseRenderer(
 
         val fovRad = Math.toRadians(54.0)
         val camFromSolPc = camera.coord.sectorPc.length()
+        var newMeshBuildsThisFrame = 0
 
         for (obj in allActive) {
             if (!isDeepSkyVolume(obj.type)) continue
@@ -886,8 +965,10 @@ class UniverseRenderer(
             val isOpenCluster = obj.type == ObjectType.STAR_CLUSTER &&
                 (obj.subType.contains("Open", ignoreCase = true) || obj.id in OPEN_CLUSTER_IDS)
             val seed = (obj.id.hashCode().toLong() shl 16) xor obj.proceduralSeed
-            val mesh = deepSkyMeshes.getOrPut(obj.id) {
-                DeepSkyCloudFactory.buildForStyle(
+            var mesh = deepSkyMeshes[obj.id]
+            if (mesh == null) {
+                if (newMeshBuildsThisFrame >= 3 && obj.id != selectedObjectId) continue
+                mesh = DeepSkyCloudFactory.buildForStyle(
                     style = obj.visualStyle,
                     primaryHex = obj.primaryColorHex,
                     secondaryHex = obj.secondaryColorHex,
@@ -895,6 +976,8 @@ class UniverseRenderer(
                     particleCount = if (isOpenCluster) min(particleBudget, 460) else particleBudget,
                     isOpenCluster = isOpenCluster
                 )
+                deepSkyMeshes[obj.id] = mesh
+                newMeshBuildsThisFrame++
             }
 
             val renderDist: Double
@@ -945,10 +1028,11 @@ class UniverseRenderer(
             }
 
             val useVolumetric = deepStyleInt >= 0 &&
-                deepSkyVolProg.isValid &&
+                volP != null &&
+                volP.isValid &&
                 (angularSize > 0.0025 || obj.id == selectedObjectId)
 
-            if (useVolumetric && deepSkyVolProg.use()) {
+            if (useVolumetric && volP != null && volP.use()) {
                 val pRgb = hexToRgb(obj.primaryColorHex)
                 val sRgb = hexToRgb(obj.secondaryColorHex)
                 val armCount = if (obj.id == "gal_milky_way" || obj.id == "gal_andromeda") {
@@ -1003,10 +1087,12 @@ class UniverseRenderer(
                 GLES30.glCullFace(GLES30.GL_BACK)
             }
 
+            val instP = galaxyInstProg
             if (instBudget > 0 &&
-                galaxyInstProg.isValid &&
+                instP != null &&
+                instP.isValid &&
                 (angularSize > 0.0022 || obj.id == selectedObjectId) &&
-                galaxyInstProg.use()
+                instP.use()
             ) {
                 val instMesh = instancedClusterMeshes.getOrPut(obj.id) {
                     DeepSkyCloudFactory.buildInstancedClusters(
@@ -1025,14 +1111,14 @@ class UniverseRenderer(
                 }
                 val instCount = if (screenCoverage > 0.78f) (baseInstCount * 0.65f).toInt() else baseInstCount
                 GLES30.glBlendFunc(GLES30.GL_ONE, GLES30.GL_ONE)
-                GLES30.glUniformMatrix4fv(galaxyInstProg.uniform("uModelMatrix"), 1, false, modelMatrix, 0)
-                GLES30.glUniformMatrix4fv(galaxyInstProg.uniform("uViewProjMatrix"), 1, false, vpMatrix, 0)
-                GLES30.glUniform3f(galaxyInstProg.uniform("uCamRelativePos"), cx, cy, cz)
-                GLES30.glUniform1f(galaxyInstProg.uniform("uRenderRadius"), renderRadius)
-                GLES30.glUniform3f(galaxyInstProg.uniform("uCamRight"), camRightX, camRightY, camRightZ)
-                GLES30.glUniform3f(galaxyInstProg.uniform("uCamUp"), camUpX, camUpY, camUpZ)
+                GLES30.glUniformMatrix4fv(instP.uniform("uModelMatrix"), 1, false, modelMatrix, 0)
+                GLES30.glUniformMatrix4fv(instP.uniform("uViewProjMatrix"), 1, false, vpMatrix, 0)
+                GLES30.glUniform3f(instP.uniform("uCamRelativePos"), cx, cy, cz)
+                GLES30.glUniform1f(instP.uniform("uRenderRadius"), renderRadius)
+                GLES30.glUniform3f(instP.uniform("uCamRight"), camRightX, camRightY, camRightZ)
+                GLES30.glUniform3f(instP.uniform("uCamUp"), camUpX, camUpY, camUpZ)
                 GLES30.glUniform1f(
-                    galaxyInstProg.uniform("uAlpha"),
+                    instP.uniform("uAlpha"),
                     when {
                         obj.type == ObjectType.STAR_CLUSTER -> alpha * 0.44f
                         useVolumetric -> alpha * 0.42f
@@ -1041,8 +1127,8 @@ class UniverseRenderer(
                 )
                 GLES30.glActiveTexture(GLES30.GL_TEXTURE0)
                 GLES30.glBindTexture(GLES30.GL_TEXTURE_2D, texAssets.starCoronaPsfTex)
-                GLES30.glUniform1i(galaxyInstProg.uniform("uStarCoronaTex"), 0)
-                GLES30.glUniform1f(galaxyInstProg.uniform("uHasStarTex"), if (texAssets.starCoronaPsfTex != 0) 1f else 0f)
+                GLES30.glUniform1i(instP.uniform("uStarCoronaTex"), 0)
+                GLES30.glUniform1f(instP.uniform("uHasStarTex"), if (texAssets.starCoronaPsfTex != 0) 1f else 0f)
                 instMesh.drawInstanced(instCount)
             }
 
@@ -1292,46 +1378,47 @@ class UniverseRenderer(
         }
 
         // 1. Solid Sphere Pass
-        if (planetProg.use()) {
+        val planetP = planetProg
+        if (planetP != null && planetP.use()) {
             GLES30.glActiveTexture(GLES30.GL_TEXTURE0)
             GLES30.glBindTexture(GLES30.GL_TEXTURE_2D, texAssets.planetDetailTex)
-            GLES30.glUniform1i(planetProg.uniform("uPlanetDetailTex"), 0)
+            GLES30.glUniform1i(planetP.uniform("uPlanetDetailTex"), 0)
 
             GLES30.glActiveTexture(GLES30.GL_TEXTURE1)
             GLES30.glBindTexture(GLES30.GL_TEXTURE_2D, texAssets.planetBiomeLutTex)
-            GLES30.glUniform1i(planetProg.uniform("uBiomeLut"), 1)
+            GLES30.glUniform1i(planetP.uniform("uBiomeLut"), 1)
 
             GLES30.glActiveTexture(GLES30.GL_TEXTURE2)
             GLES30.glBindTexture(GLES30.GL_TEXTURE_2D, texAssets.planetRingsTex)
-            GLES30.glUniform1i(planetProg.uniform("uPlanetRingsTex"), 2)
+            GLES30.glUniform1i(planetP.uniform("uPlanetRingsTex"), 2)
 
             GLES30.glActiveTexture(GLES30.GL_TEXTURE3)
             GLES30.glBindTexture(GLES30.GL_TEXTURE_2D, geoTex)
-            GLES30.glUniform1i(planetProg.uniform("uPlanetGeoTex"), 3)
+            GLES30.glUniform1i(planetP.uniform("uPlanetGeoTex"), 3)
 
-            GLES30.glUniform1f(planetProg.uniform("uHasTexAssets"), if (hasPlanetTex) 1f else 0f)
-            GLES30.glUniform1f(planetProg.uniform("uHasGeoTex"), if (geoTex != 0) 1f else 0f)
-            GLES30.glUniform1f(planetProg.uniform("uHasRings"), if (obj.hasRings) 1f else 0f)
-            GLES30.glUniform3f(planetProg.uniform("uRingNormal"), ringNormalX, ringNormalY, ringNormalZ)
-            GLES30.glUniform1f(planetProg.uniform("uRingInner"), innerFactor)
-            GLES30.glUniform1f(planetProg.uniform("uRingOuter"), outerFactor)
-            GLES30.glUniform1f(planetProg.uniform("uPlanetRadiusRender"), renderRadius)
+            GLES30.glUniform1f(planetP.uniform("uHasTexAssets"), if (hasPlanetTex) 1f else 0f)
+            GLES30.glUniform1f(planetP.uniform("uHasGeoTex"), if (geoTex != 0) 1f else 0f)
+            GLES30.glUniform1f(planetP.uniform("uHasRings"), if (obj.hasRings) 1f else 0f)
+            GLES30.glUniform3f(planetP.uniform("uRingNormal"), ringNormalX, ringNormalY, ringNormalZ)
+            GLES30.glUniform1f(planetP.uniform("uRingInner"), innerFactor)
+            GLES30.glUniform1f(planetP.uniform("uRingOuter"), outerFactor)
+            GLES30.glUniform1f(planetP.uniform("uPlanetRadiusRender"), renderRadius)
 
-            GLES30.glUniformMatrix4fv(planetProg.uniform("uModelMatrix"), 1, false, modelMatrix, 0)
-            GLES30.glUniformMatrix4fv(planetProg.uniform("uViewProjMatrix"), 1, false, vpMatrix, 0)
-            GLES30.glUniform3f(planetProg.uniform("uCamRelativePos"), camRelX, camRelY, camRelZ)
-            GLES30.glUniform1i(planetProg.uniform("uStyle"), styleInt)
-            GLES30.glUniform1i(planetProg.uniform("uBodyIdentity"), bodyIdentity)
-            GLES30.glUniform1i(planetProg.uniform("uSurfaceDetail"), effectiveSurfaceDetail)
-            GLES30.glUniform1f(planetProg.uniform("uTime"), simTimeAccum)
-            GLES30.glUniform1f(planetProg.uniform("uSeed"), objSeed)
-            GLES30.glUniform1f(planetProg.uniform("uCloudsEnabled"), if (graphicsSettings.cloudLayerEnabled) 1f else 0f)
-            GLES30.glUniform1f(planetProg.uniform("uCamDistRatio"), altRatio)
-            GLES30.glUniform1f(planetProg.uniform("uScreenCoverage"), planetScreenCoverage)
-            GLES30.glUniform3f(planetProg.uniform("uSunDir"), sunDir.x.toFloat(), sunDir.y.toFloat(), sunDir.z.toFloat())
-            GLES30.glUniform3f(planetProg.uniform("uPrimaryColor"), pRgb[0], pRgb[1], pRgb[2])
-            GLES30.glUniform3f(planetProg.uniform("uSecondaryColor"), sRgb[0], sRgb[1], sRgb[2])
-            GLES30.glUniform3f(planetProg.uniform("uAtmoColor"), aRgb[0], aRgb[1], aRgb[2])
+            GLES30.glUniformMatrix4fv(planetP.uniform("uModelMatrix"), 1, false, modelMatrix, 0)
+            GLES30.glUniformMatrix4fv(planetP.uniform("uViewProjMatrix"), 1, false, vpMatrix, 0)
+            GLES30.glUniform3f(planetP.uniform("uCamRelativePos"), camRelX, camRelY, camRelZ)
+            GLES30.glUniform1i(planetP.uniform("uStyle"), styleInt)
+            GLES30.glUniform1i(planetP.uniform("uBodyIdentity"), bodyIdentity)
+            GLES30.glUniform1i(planetP.uniform("uSurfaceDetail"), effectiveSurfaceDetail)
+            GLES30.glUniform1f(planetP.uniform("uTime"), simTimeAccum)
+            GLES30.glUniform1f(planetP.uniform("uSeed"), objSeed)
+            GLES30.glUniform1f(planetP.uniform("uCloudsEnabled"), if (graphicsSettings.cloudLayerEnabled) 1f else 0f)
+            GLES30.glUniform1f(planetP.uniform("uCamDistRatio"), altRatio)
+            GLES30.glUniform1f(planetP.uniform("uScreenCoverage"), planetScreenCoverage)
+            GLES30.glUniform3f(planetP.uniform("uSunDir"), sunDir.x.toFloat(), sunDir.y.toFloat(), sunDir.z.toFloat())
+            GLES30.glUniform3f(planetP.uniform("uPrimaryColor"), pRgb[0], pRgb[1], pRgb[2])
+            GLES30.glUniform3f(planetP.uniform("uSecondaryColor"), sRgb[0], sRgb[1], sRgb[2])
+            GLES30.glUniform3f(planetP.uniform("uAtmoColor"), aRgb[0], aRgb[1], aRgb[2])
             sphereMesh.draw()
         }
 
@@ -1339,7 +1426,8 @@ class UniverseRenderer(
         val hasDistinctCloudDeck = graphicsSettings.cloudLayerEnabled &&
             altRatio < 36.0f &&
             (obj.visualStyle == VisualStyle.EARTH || obj.visualStyle == VisualStyle.EXO_OCEAN)
-        if (hasDistinctCloudDeck && cloudProg.use()) {
+        val cloudP = cloudProg
+        if (hasDistinctCloudDeck && cloudP != null && cloudP.use()) {
             val cloudScale = 1.0085f
             GLES30.glDepthMask(false)
             GLES30.glCullFace(if (altRatio < cloudScale) GLES30.GL_FRONT else GLES30.GL_BACK)
@@ -1350,26 +1438,26 @@ class UniverseRenderer(
 
             GLES30.glActiveTexture(GLES30.GL_TEXTURE0)
             GLES30.glBindTexture(GLES30.GL_TEXTURE_2D, texAssets.planetCloudsTex)
-            GLES30.glUniform1i(cloudProg.uniform("uPlanetCloudsTex"), 0)
+            GLES30.glUniform1i(cloudP.uniform("uPlanetCloudsTex"), 0)
             GLES30.glActiveTexture(GLES30.GL_TEXTURE1)
             GLES30.glBindTexture(GLES30.GL_TEXTURE_2D, texAssets.planetRingsTex)
-            GLES30.glUniform1i(cloudProg.uniform("uPlanetRingsTex"), 1)
-            GLES30.glUniform1f(cloudProg.uniform("uHasTexAssets"), if (texAssets.planetCloudsTex != 0) 1f else 0f)
-            GLES30.glUniform1f(cloudProg.uniform("uHasRings"), if (obj.hasRings) 1f else 0f)
-            GLES30.glUniform3f(cloudProg.uniform("uRingNormal"), ringNormalX, ringNormalY, ringNormalZ)
-            GLES30.glUniform1f(cloudProg.uniform("uRingInner"), innerFactor)
-            GLES30.glUniform1f(cloudProg.uniform("uRingOuter"), outerFactor)
-            GLES30.glUniform1f(cloudProg.uniform("uPlanetRadiusRender"), renderRadius)
+            GLES30.glUniform1i(cloudP.uniform("uPlanetRingsTex"), 1)
+            GLES30.glUniform1f(cloudP.uniform("uHasTexAssets"), if (texAssets.planetCloudsTex != 0) 1f else 0f)
+            GLES30.glUniform1f(cloudP.uniform("uHasRings"), if (obj.hasRings) 1f else 0f)
+            GLES30.glUniform3f(cloudP.uniform("uRingNormal"), ringNormalX, ringNormalY, ringNormalZ)
+            GLES30.glUniform1f(cloudP.uniform("uRingInner"), innerFactor)
+            GLES30.glUniform1f(cloudP.uniform("uRingOuter"), outerFactor)
+            GLES30.glUniform1f(cloudP.uniform("uPlanetRadiusRender"), renderRadius)
 
-            GLES30.glUniformMatrix4fv(cloudProg.uniform("uModelMatrix"), 1, false, modelMatrix, 0)
-            GLES30.glUniformMatrix4fv(cloudProg.uniform("uViewProjMatrix"), 1, false, vpMatrix, 0)
-            GLES30.glUniform3f(cloudProg.uniform("uCamRelativePos"), camRelX, camRelY, camRelZ)
-            GLES30.glUniform1f(cloudProg.uniform("uTime"), simTimeAccum)
-            GLES30.glUniform1f(cloudProg.uniform("uSeed"), objSeed)
-            GLES30.glUniform1i(cloudProg.uniform("uSurfaceDetail"), effectiveSurfaceDetail)
-            GLES30.glUniform1f(cloudProg.uniform("uCamDistRatio"), altRatio)
-            GLES30.glUniform3f(cloudProg.uniform("uSunDir"), sunDir.x.toFloat(), sunDir.y.toFloat(), sunDir.z.toFloat())
-            GLES30.glUniform3f(cloudProg.uniform("uAtmoColor"), aRgb[0], aRgb[1], aRgb[2])
+            GLES30.glUniformMatrix4fv(cloudP.uniform("uModelMatrix"), 1, false, modelMatrix, 0)
+            GLES30.glUniformMatrix4fv(cloudP.uniform("uViewProjMatrix"), 1, false, vpMatrix, 0)
+            GLES30.glUniform3f(cloudP.uniform("uCamRelativePos"), camRelX, camRelY, camRelZ)
+            GLES30.glUniform1f(cloudP.uniform("uTime"), simTimeAccum)
+            GLES30.glUniform1f(cloudP.uniform("uSeed"), objSeed)
+            GLES30.glUniform1i(cloudP.uniform("uSurfaceDetail"), effectiveSurfaceDetail)
+            GLES30.glUniform1f(cloudP.uniform("uCamDistRatio"), altRatio)
+            GLES30.glUniform3f(cloudP.uniform("uSunDir"), sunDir.x.toFloat(), sunDir.y.toFloat(), sunDir.z.toFloat())
+            GLES30.glUniform3f(cloudP.uniform("uAtmoColor"), aRgb[0], aRgb[1], aRgb[2])
             sphereMesh.draw()
 
             GLES30.glCullFace(GLES30.GL_BACK)
@@ -1445,40 +1533,42 @@ class UniverseRenderer(
 
         // 4. Planetary Rings Pass (Saturn, Uranus, Neptune, Jupiter, procedural ringed worlds)
         if (obj.hasRings) {
-            GLES30.glDisable(GLES30.GL_CULL_FACE)
-            GLES30.glDepthMask(false)
-            Matrix.setIdentityM(modelMatrix, 0)
-            Matrix.rotateM(modelMatrix, 0, obj.axialTiltDeg.toFloat(), 0f, 0f, 1f)
-            Matrix.scaleM(modelMatrix, 0, renderRadius, renderRadius, renderRadius)
+            val rp = ringProg ?: GlProgram(ShaderSources.RING_VERT, ShaderSources.RING_FRAG).also { ringProg = it }
+            if (rp.use()) {
+                GLES30.glDisable(GLES30.GL_CULL_FACE)
+                GLES30.glDepthMask(false)
+                Matrix.setIdentityM(modelMatrix, 0)
+                Matrix.rotateM(modelMatrix, 0, obj.axialTiltDeg.toFloat(), 0f, 0f, 1f)
+                Matrix.scaleM(modelMatrix, 0, renderRadius, renderRadius, renderRadius)
 
-            val ringRgb = hexToRgb(obj.ringColorHex)
-            val ringOpacity = when (obj.visualStyle) {
-                VisualStyle.SATURN_BANDED -> 0.94f
-                VisualStyle.URANUS_ICE -> 0.42f
-                VisualStyle.NEPTUNE_STORM -> 0.28f
-                VisualStyle.JUPITER_BANDED -> 0.18f
-                else -> 0.78f
+                val ringRgb = hexToRgb(obj.ringColorHex)
+                val ringOpacity = when (obj.visualStyle) {
+                    VisualStyle.SATURN_BANDED -> 0.94f
+                    VisualStyle.URANUS_ICE -> 0.42f
+                    VisualStyle.NEPTUNE_STORM -> 0.28f
+                    VisualStyle.JUPITER_BANDED -> 0.18f
+                    else -> 0.78f
+                }
+
+                GLES30.glActiveTexture(GLES30.GL_TEXTURE0)
+                GLES30.glBindTexture(GLES30.GL_TEXTURE_2D, texAssets.planetRingsTex)
+                GLES30.glUniform1i(rp.uniform("uPlanetRingsTex"), 0)
+                GLES30.glUniform1f(rp.uniform("uHasRingTex"), if (texAssets.planetRingsTex != 0) 1f else 0f)
+
+                GLES30.glUniformMatrix4fv(rp.uniform("uModelMatrix"), 1, false, modelMatrix, 0)
+                GLES30.glUniformMatrix4fv(rp.uniform("uViewProjMatrix"), 1, false, vpMatrix, 0)
+                GLES30.glUniform3f(rp.uniform("uCamRelativePos"), camRelX, camRelY, camRelZ)
+                GLES30.glUniform1f(rp.uniform("uRingInner"), innerFactor)
+                GLES30.glUniform1f(rp.uniform("uRingOuter"), outerFactor)
+                GLES30.glUniform3f(rp.uniform("uRingColor"), ringRgb[0], ringRgb[1], ringRgb[2])
+                GLES30.glUniform3f(rp.uniform("uSunDir"), sunDir.x.toFloat(), sunDir.y.toFloat(), sunDir.z.toFloat())
+                GLES30.glUniform1f(rp.uniform("uPlanetRadiusRender"), renderRadius)
+                GLES30.glUniform1f(rp.uniform("uRingOpacity"), ringOpacity)
+                ringMesh.draw()
+
+                GLES30.glDepthMask(true)
+                GLES30.glEnable(GLES30.GL_CULL_FACE)
             }
-
-            ringProg.use()
-            GLES30.glActiveTexture(GLES30.GL_TEXTURE0)
-            GLES30.glBindTexture(GLES30.GL_TEXTURE_2D, texAssets.planetRingsTex)
-            GLES30.glUniform1i(ringProg.uniform("uPlanetRingsTex"), 0)
-            GLES30.glUniform1f(ringProg.uniform("uHasRingTex"), if (texAssets.planetRingsTex != 0) 1f else 0f)
-
-            GLES30.glUniformMatrix4fv(ringProg.uniform("uModelMatrix"), 1, false, modelMatrix, 0)
-            GLES30.glUniformMatrix4fv(ringProg.uniform("uViewProjMatrix"), 1, false, vpMatrix, 0)
-            GLES30.glUniform3f(ringProg.uniform("uCamRelativePos"), camRelX, camRelY, camRelZ)
-            GLES30.glUniform1f(ringProg.uniform("uRingInner"), innerFactor)
-            GLES30.glUniform1f(ringProg.uniform("uRingOuter"), outerFactor)
-            GLES30.glUniform3f(ringProg.uniform("uRingColor"), ringRgb[0], ringRgb[1], ringRgb[2])
-            GLES30.glUniform3f(ringProg.uniform("uSunDir"), sunDir.x.toFloat(), sunDir.y.toFloat(), sunDir.z.toFloat())
-            GLES30.glUniform1f(ringProg.uniform("uPlanetRadiusRender"), renderRadius)
-            GLES30.glUniform1f(ringProg.uniform("uRingOpacity"), ringOpacity)
-            ringMesh.draw()
-
-            GLES30.glDepthMask(true)
-            GLES30.glEnable(GLES30.GL_CULL_FACE)
         }
         GLES30.glActiveTexture(GLES30.GL_TEXTURE0)
         GLES30.glBindTexture(GLES30.GL_TEXTURE_2D, 0)
@@ -1492,7 +1582,8 @@ class UniverseRenderer(
         renderRadius: Float,
         canSampleBg: Boolean
     ) {
-        if (!bhProg.isValid) return
+        val bhP = bhProg ?: GlProgram(ShaderSources.BLACKHOLE_VERT, ShaderSources.BLACKHOLE_FRAG).also { bhProg = it }
+        if (!bhP.isValid) return
 
         var bgTexBound = false
         if (canSampleBg && bgSnapshotFbo.isComplete && sceneFbo.isComplete) {
@@ -1563,30 +1654,30 @@ class UniverseRenderer(
         GLES30.glEnable(GLES30.GL_BLEND)
         GLES30.glBlendFunc(GLES30.GL_SRC_ALPHA, GLES30.GL_ONE_MINUS_SRC_ALPHA)
 
-        if (bhProg.use()) {
-            GLES30.glUniformMatrix4fv(bhProg.uniform("uModelMatrix"), 1, false, modelMatrix, 0)
-            GLES30.glUniformMatrix4fv(bhProg.uniform("uViewProjMatrix"), 1, false, vpMatrix, 0)
-            GLES30.glUniform3f(bhProg.uniform("uCamRelativePos"), camRelX, camRelY, camRelZ)
-            GLES30.glUniform1f(bhProg.uniform("uBoundFactor"), boundFactor)
-            GLES30.glUniform1f(bhProg.uniform("uTime"), simTimeAccum)
-            GLES30.glUniform1f(bhProg.uniform("uRsRender"), renderRadius)
-            GLES30.glUniform1f(bhProg.uniform("uCamDistRs"), camDistRs)
-            GLES30.glUniform3f(bhProg.uniform("uPrimaryColor"), pRgb[0], pRgb[1], pRgb[2])
-            GLES30.glUniform3f(bhProg.uniform("uSecondaryColor"), sRgb[0], sRgb[1], sRgb[2])
+        if (bhP.use()) {
+            GLES30.glUniformMatrix4fv(bhP.uniform("uModelMatrix"), 1, false, modelMatrix, 0)
+            GLES30.glUniformMatrix4fv(bhP.uniform("uViewProjMatrix"), 1, false, vpMatrix, 0)
+            GLES30.glUniform3f(bhP.uniform("uCamRelativePos"), camRelX, camRelY, camRelZ)
+            GLES30.glUniform1f(bhP.uniform("uBoundFactor"), boundFactor)
+            GLES30.glUniform1f(bhP.uniform("uTime"), simTimeAccum)
+            GLES30.glUniform1f(bhP.uniform("uRsRender"), renderRadius)
+            GLES30.glUniform1f(bhP.uniform("uCamDistRs"), camDistRs)
+            GLES30.glUniform3f(bhP.uniform("uPrimaryColor"), pRgb[0], pRgb[1], pRgb[2])
+            GLES30.glUniform3f(bhP.uniform("uSecondaryColor"), sRgb[0], sRgb[1], sRgb[2])
             GLES30.glUniform3f(
-                bhProg.uniform("uDiskNormal"),
+                bhP.uniform("uDiskNormal"),
                 diskNormal.x.toFloat(),
                 diskNormal.y.toFloat(),
                 diskNormal.z.toFloat()
             )
             GLES30.glUniform3f(
-                bhProg.uniform("uDiskRight"),
+                bhP.uniform("uDiskRight"),
                 diskRight.x.toFloat(),
                 diskRight.y.toFloat(),
                 diskRight.z.toFloat()
             )
             GLES30.glUniform3f(
-                bhProg.uniform("uDiskFwd"),
+                bhP.uniform("uDiskFwd"),
                 diskFwd.x.toFloat(),
                 diskFwd.y.toFloat(),
                 diskFwd.z.toFloat()
@@ -1596,23 +1687,23 @@ class UniverseRenderer(
                 GLES30.GL_TEXTURE_2D,
                 if (bgTexBound) bgSnapshotFbo.colorTexId else 0
             )
-            GLES30.glUniform1i(bhProg.uniform("uBgTex"), 0)
-            GLES30.glUniform1f(bhProg.uniform("uHasBgTex"), if (bgTexBound) 1f else 0f)
+            GLES30.glUniform1i(bhP.uniform("uBgTex"), 0)
+            GLES30.glUniform1f(bhP.uniform("uHasBgTex"), if (bgTexBound) 1f else 0f)
 
             GLES30.glActiveTexture(GLES30.GL_TEXTURE1)
             GLES30.glBindTexture(GLES30.GL_TEXTURE_2D, texAssets.blackHoleLensingLutTex)
-            GLES30.glUniform1i(bhProg.uniform("uLensingLut"), 1)
+            GLES30.glUniform1i(bhP.uniform("uLensingLut"), 1)
             GLES30.glUniform1f(
-                bhProg.uniform("uHasLensingLut"),
+                bhP.uniform("uHasLensingLut"),
                 if (texAssets.blackHoleLensingLutTex != 0) 1f else 0f
             )
 
-            GLES30.glUniform1i(bhProg.uniform("uSteps"), geodesicSteps)
+            GLES30.glUniform1i(bhP.uniform("uSteps"), geodesicSteps)
             GLES30.glUniform1i(
-                bhProg.uniform("uDopplerEnabled"),
+                bhP.uniform("uDopplerEnabled"),
                 if (graphicsSettings.blackHoleLensingQuality >= 2) 1 else 0
             )
-            GLES30.glUniform1i(bhProg.uniform("uVariant"), bhVariant)
+            GLES30.glUniform1i(bhP.uniform("uVariant"), bhVariant)
             sphereMesh.draw()
         }
 
