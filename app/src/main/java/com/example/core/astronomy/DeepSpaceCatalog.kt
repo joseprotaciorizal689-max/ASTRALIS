@@ -27,7 +27,10 @@ object DeepSpaceCatalog {
         absMag: Double,
         colorHex: Long,
         desc: String,
-        altNames: String = ""
+        altNames: String = "",
+        bv: Double? = null,
+        pmMasYr: Double? = null,
+        visType: VisualizationType = VisualizationType.OBSERVED_DATA
     ): AstronomicalObject = AstronomicalObject(
         id = id,
         name = name,
@@ -56,48 +59,51 @@ object DeepSpaceCatalog {
         raDeg = raDeg,
         decDeg = decDeg,
         distanceFromEarthLy = distLy,
-        description = desc
+        description = desc,
+        bvColorIndex = bv,
+        properMotionMasYr = pmMasYr,
+        visualizationType = visType
     )
 
     val stars: List<AstronomicalObject> = listOf(
-        star("star_proxima", "Proxima Centauri", "HIP 70890 · Alpha Cen C", 217.429, -62.679, 4.2465, "M5.5Ve", 3042.0, 0.1542, 0.1221, 0.0017, 11.13, 15.60, 0xFFFF6B4A, "The closest known star to the Sun, hosting Earth-sized exoplanet Proxima b.", "Alpha Centauri C"),
-        star("star_alpha_cen_a", "Alpha Centauri A", "Rigil Kentaurus · HIP 71683", 219.902, -60.834, 4.344, "G2V", 5790.0, 1.2175, 1.0788, 1.519, 0.01, 4.38, 0xFFFFE49E, "Primary solar-type star of the closest star system to Earth.", "Rigil Kentaurus"),
-        star("star_barnard", "Barnard's Star", "HIP 87937", 269.452, 4.693, 5.963, "M4Ve", 3134.0, 0.196, 0.144, 0.0035, 9.51, 13.21, 0xFFFF7043, "Second-closest stellar system and fastest-moving star across Earth's sky."),
-        star("star_wolf359", "Wolf 359", "CN Leonis · Gliese 406", 164.120, 7.015, 7.856, "M6.5Ve", 2800.0, 0.16, 0.09, 0.0011, 13.51, 16.65, 0xFFFF5722, "One of the faintest and lowest-mass red dwarfs in the solar neighborhood."),
-        star("star_sirius", "Sirius A", "Alpha Canis Majoris · HIP 32349", 101.287, -16.716, 8.60, "A1V", 9940.0, 1.711, 2.063, 25.4, -1.46, 1.43, 0xFFDCEEFF, "The brightest star in Earth's night sky, accompanied by white dwarf Sirius B.", "Alpha CMa"),
-        star("star_eps_eri", "Epsilon Eridani", "Ran · HIP 16537", 53.232, -9.458, 10.475, "K2V", 5084.0, 0.735, 0.82, 0.34, 3.73, 6.19, 0xFFFFC178, "Young orange dwarf surrounded by debris belts and exoplanet AEgir.", "Ran"),
-        star("star_tau_ceti", "Tau Ceti", "HIP 8102", 26.017, -15.937, 11.912, "G8V", 5344.0, 0.793, 0.783, 0.52, 3.50, 5.69, 0xFFFFD88F, "Metal-poor Sun-like star hosting a multi-planet debris disk system."),
-        star("star_procyon", "Procyon A", "Alpha Canis Minoris · HIP 37279", 114.825, 5.225, 11.46, "F5IV-V", 6530.0, 2.048, 1.499, 6.93, 0.34, 2.66, 0xFFFFF4DC, "Bright yellow-white subgiant star in Canis Minor."),
-        star("star_altair", "Altair", "Alpha Aquilae · HIP 97649", 297.696, 8.868, 16.73, "A7V", 7550.0, 1.79, 1.86, 10.6, 0.76, 2.21, 0xFFEAF2FF, "Rapidly rotating oblate A-type star forming the Summer Triangle."),
-        star("star_vega", "Vega", "Alpha Lyrae · HIP 91262", 279.235, 38.784, 25.04, "A0Va", 9602.0, 2.362, 2.135, 40.12, 0.03, 0.58, 0xFFD6E9FF, "Photometric zero-magnitude calibration standard star in Lyra."),
-        star("star_fomalhaut", "Fomalhaut", "Alpha Piscis Austrini · HIP 113368", 344.413, -29.622, 25.13, "A3V", 8590.0, 1.842, 1.92, 16.63, 1.16, 1.72, 0xFFE2EEFF, "Young bright star encircled by a cold Kuiper-like dust ring."),
-        star("star_arcturus", "Arcturus", "Alpha Boötis · HIP 69673", 213.915, 19.182, 36.7, "K1.5III", 4286.0, 25.4, 1.08, 170.0, -0.05, -0.31, 0xFFFFAE63, "Brightest star in the northern celestial hemisphere, an orange giant passing through the solar neighborhood."),
-        star("star_trappist1", "TRAPPIST-1", "2MASS J23062928-0502285", 346.622, -5.041, 40.66, "M8V", 2566.0, 0.1192, 0.0898, 0.00055, 18.80, 18.4, 0xFFFF5238, "Ultra-cool red dwarf hosting seven temperate Earth-sized terrestrial planets."),
-        star("star_capella", "Capella", "Alpha Aurigae · HIP 24608", 79.172, 45.998, 42.9, "G8III", 4970.0, 11.98, 2.57, 78.7, 0.08, -0.48, 0xFFFFDF9B, "Quadruple star system dominated by two golden giant stars."),
-        star("star_51peg", "51 Pegasi", "Helvetios · HIP 113357", 344.367, 20.769, 50.63, "G2IV", 5793.0, 1.237, 1.12, 1.36, 5.49, 4.51, 0xFFFFE8AD, "Host of 51 Pegasi b, the first exoplanet discovered orbiting a main-sequence star."),
-        star("star_hd189733", "HD 189733", "V452 Vulpeculae", 300.182, 22.711, 64.5, "K2V", 5052.0, 0.756, 0.806, 0.328, 7.67, 6.26, 0xFFFFB76B, "Active K-dwarf orbited by cobalt-blue hot Jupiter HD 189733 b."),
-        star("star_aldebaran", "Aldebaran", "Alpha Tauri · HIP 21421", 68.980, 16.509, 65.3, "K5III", 3910.0, 44.1, 1.16, 439.0, 0.86, -0.64, 0xFFFF984F, "Orange giant eye of Taurus with 44 times the Sun's radius."),
-        star("star_regulus", "Regulus", "Alpha Leonis · HIP 49669", 152.093, 11.967, 79.3, "B8IVn", 12460.0, 3.09, 3.8, 288.0, 1.35, -0.57, 0xFFC7E0FF, "Heart of Leo—a rapidly spinning blue-white subgiant."),
-        star("star_dubhe", "Dubhe", "Alpha Ursae Majoris · HIP 54061", 165.932, 61.751, 123.0, "K0III", 4660.0, 30.0, 4.25, 316.0, 1.79, -1.08, 0xFFFFC57A, "Primary pointer star of the Big Dipper in Ursa Major."),
-        star("star_merak", "Merak", "Beta Ursae Majoris · HIP 53910", 165.460, 56.382, 79.7, "A1IVps", 9377.0, 3.02, 2.7, 63.0, 2.37, 0.41, 0xFFDAE9FF, "White subgiant pointer star of the Big Dipper."),
-        star("star_mizar", "Mizar", "Zeta Ursae Majoris · HIP 65378", 200.981, 54.925, 82.9, "A2Vp", 9000.0, 2.4, 2.2, 33.3, 2.23, 0.33, 0xFFDCEBFF, "Iconic quadruple system forming a visual double with Alcor."),
-        star("star_alkaid", "Alkaid", "Eta Ursae Majoris · HIP 67301", 210.884, 49.313, 103.9, "B3V", 15540.0, 3.4, 6.1, 594.0, 1.86, -0.67, 0xFFB5D4FF, "Bright blue-white star marking the tip of the Big Dipper's handle."),
-        star("star_spica", "Spica", "Alpha Virginis · HIP 65474", 201.298, -11.161, 250.0, "B1III-IV", 25300.0, 7.47, 11.43, 20512.0, 0.97, -3.55, 0xFF9EC5FF, "Close spectroscopic binary of two massive hot blue giants."),
-        star("star_bellatrix", "Bellatrix", "Gamma Orionis · HIP 25336", 81.283, 6.350, 250.0, "B2III", 21800.0, 5.75, 8.6, 9211.0, 1.64, -2.78, 0xFFA6CBFF, "Blue-white giant marking Orion's left shoulder."),
-        star("star_canopus", "Canopus", "Alpha Carinae · HIP 30438", 95.988, -52.696, 310.0, "A9II", 7400.0, 73.3, 8.0, 10700.0, -0.74, -5.71, 0xFFF2F6FF, "Second-brightest star in Earth's sky, a luminous yellow-white bright giant."),
-        star("star_polaris", "Polaris", "Alpha Ursae Minoris · HIP 11767", 37.954, 89.264, 433.0, "F7Ib", 6015.0, 37.5, 5.4, 1260.0, 1.98, -3.6, 0xFFFFF1C9, "The North Star—a yellow supergiant Cepheid variable aligned with Earth's north pole."),
+        star("star_proxima", "Proxima Centauri", "HIP 70890 · Alpha Cen C", 217.429, -62.679, 4.2465, "M5.5Ve", 3042.0, 0.1542, 0.1221, 0.0017, 11.13, 15.60, 0xFFFF6B4A, "The closest known star to the Sun, hosting Earth-sized exoplanet Proxima b.", "Alpha Centauri C", bv = 1.82, pmMasYr = 3853.0),
+        star("star_alpha_cen_a", "Alpha Centauri A", "Rigil Kentaurus · HIP 71683", 219.902, -60.834, 4.344, "G2V", 5790.0, 1.2175, 1.0788, 1.519, 0.01, 4.38, 0xFFFFE49E, "Primary solar-type star of the closest star system to Earth.", "Rigil Kentaurus", bv = 0.71, pmMasYr = 3710.0),
+        star("star_barnard", "Barnard's Star", "HIP 87937", 269.452, 4.693, 5.963, "M4Ve", 3134.0, 0.196, 0.144, 0.0035, 9.51, 13.21, 0xFFFF7043, "Second-closest stellar system and fastest-moving star across Earth's sky.", bv = 1.73, pmMasYr = 10357.7),
+        star("star_wolf359", "Wolf 359", "CN Leonis · Gliese 406", 164.120, 7.015, 7.856, "M6.5Ve", 2800.0, 0.16, 0.09, 0.0011, 13.51, 16.65, 0xFFFF5722, "One of the faintest and lowest-mass red dwarfs in the solar neighborhood.", bv = 2.01, pmMasYr = 4696.0),
+        star("star_sirius", "Sirius A", "Alpha Canis Majoris · HIP 32349", 101.287, -16.716, 8.60, "A1V", 9940.0, 1.711, 2.063, 25.4, -1.46, 1.43, 0xFFDCEEFF, "The brightest star in Earth's night sky, accompanied by white dwarf Sirius B.", "Alpha CMa", bv = 0.00, pmMasYr = 1339.4),
+        star("star_eps_eri", "Epsilon Eridani", "Ran · HIP 16537", 53.232, -9.458, 10.475, "K2V", 5084.0, 0.735, 0.82, 0.34, 3.73, 6.19, 0xFFFFC178, "Young orange dwarf surrounded by debris belts and exoplanet AEgir.", "Ran", bv = 0.88, pmMasYr = 977.4),
+        star("star_tau_ceti", "Tau Ceti", "HIP 8102", 26.017, -15.937, 11.912, "G8V", 5344.0, 0.793, 0.783, 0.52, 3.50, 5.69, 0xFFFFD88F, "Metal-poor Sun-like star hosting a multi-planet debris disk system.", bv = 0.72, pmMasYr = 1922.0),
+        star("star_procyon", "Procyon A", "Alpha Canis Minoris · HIP 37279", 114.825, 5.225, 11.46, "F5IV-V", 6530.0, 2.048, 1.499, 6.93, 0.34, 2.66, 0xFFFFF4DC, "Bright yellow-white subgiant star in Canis Minor.", bv = 0.42, pmMasYr = 1258.5),
+        star("star_altair", "Altair", "Alpha Aquilae · HIP 97649", 297.696, 8.868, 16.73, "A7V", 7550.0, 1.79, 1.86, 10.6, 0.76, 2.21, 0xFFEAF2FF, "Rapidly rotating oblate A-type star forming the Summer Triangle.", bv = 0.22, pmMasYr = 660.9),
+        star("star_vega", "Vega", "Alpha Lyrae · HIP 91262", 279.235, 38.784, 25.04, "A0Va", 9602.0, 2.362, 2.135, 40.12, 0.03, 0.58, 0xFFD6E9FF, "Photometric zero-magnitude calibration standard star in Lyra.", bv = 0.00, pmMasYr = 345.8),
+        star("star_fomalhaut", "Fomalhaut", "Alpha Piscis Austrini · HIP 113368", 344.413, -29.622, 25.13, "A3V", 8590.0, 1.842, 1.92, 16.63, 1.16, 1.72, 0xFFE2EEFF, "Young bright star encircled by a cold Kuiper-like dust ring.", bv = 0.09, pmMasYr = 367.9),
+        star("star_arcturus", "Arcturus", "Alpha Boötis · HIP 69673", 213.915, 19.182, 36.7, "K1.5III", 4286.0, 25.4, 1.08, 170.0, -0.05, -0.31, 0xFFFFAE63, "Brightest star in the northern celestial hemisphere, an orange giant passing through the solar neighborhood.", bv = 1.23, pmMasYr = 2281.0),
+        star("star_trappist1", "TRAPPIST-1", "2MASS J23062928-0502285", 346.622, -5.041, 40.66, "M8V", 2566.0, 0.1192, 0.0898, 0.00055, 18.80, 18.4, 0xFFFF5238, "Ultra-cool red dwarf hosting seven temperate Earth-sized terrestrial planets.", bv = 1.97, pmMasYr = 1030.7),
+        star("star_capella", "Capella", "Alpha Aurigae · HIP 24608", 79.172, 45.998, 42.9, "G8III", 4970.0, 11.98, 2.57, 78.7, 0.08, -0.48, 0xFFFFDF9B, "Quadruple star system dominated by two golden giant stars.", bv = 0.80, pmMasYr = 436.3),
+        star("star_51peg", "51 Pegasi", "Helvetios · HIP 113357", 344.367, 20.769, 50.63, "G2IV", 5793.0, 1.237, 1.12, 1.36, 5.49, 4.51, 0xFFFFE8AD, "Host of 51 Pegasi b, the first exoplanet discovered orbiting a main-sequence star.", bv = 0.67, pmMasYr = 216.6),
+        star("star_hd189733", "HD 189733", "V452 Vulpeculae", 300.182, 22.711, 64.5, "K2V", 5052.0, 0.756, 0.806, 0.328, 7.67, 6.26, 0xFFFFB76B, "Active K-dwarf orbited by cobalt-blue hot Jupiter HD 189733 b.", bv = 0.93, pmMasYr = 250.2),
+        star("star_aldebaran", "Aldebaran", "Alpha Tauri · HIP 21421", 68.980, 16.509, 65.3, "K5III", 3910.0, 44.1, 1.16, 439.0, 0.86, -0.64, 0xFFFF984F, "Orange giant eye of Taurus with 44 times the Sun's radius.", bv = 1.54, pmMasYr = 200.4),
+        star("star_regulus", "Regulus", "Alpha Leonis · HIP 49669", 152.093, 11.967, 79.3, "B8IVn", 12460.0, 3.09, 3.8, 288.0, 1.35, -0.57, 0xFFC7E0FF, "Heart of Leo—a rapidly spinning blue-white subgiant.", bv = -0.11, pmMasYr = 248.7),
+        star("star_dubhe", "Dubhe", "Alpha Ursae Majoris · HIP 54061", 165.932, 61.751, 123.0, "K0III", 4660.0, 30.0, 4.25, 316.0, 1.79, -1.08, 0xFFFFC57A, "Primary pointer star of the Big Dipper in Ursa Major.", bv = 1.07, pmMasYr = 138.9),
+        star("star_merak", "Merak", "Beta Ursae Majoris · HIP 53910", 165.460, 56.382, 79.7, "A1IVps", 9377.0, 3.02, 2.7, 63.0, 2.37, 0.41, 0xFFDAE9FF, "White subgiant pointer star of the Big Dipper.", bv = -0.02),
+        star("star_mizar", "Mizar", "Zeta Ursae Majoris · HIP 65378", 200.981, 54.925, 82.9, "A2Vp", 9000.0, 2.4, 2.2, 33.3, 2.23, 0.33, 0xFFDCEBFF, "Iconic quadruple system forming a visual double with Alcor.", bv = 0.02),
+        star("star_alkaid", "Alkaid", "Eta Ursae Majoris · HIP 67301", 210.884, 49.313, 103.9, "B3V", 15540.0, 3.4, 6.1, 594.0, 1.86, -0.67, 0xFFB5D4FF, "Bright blue-white star marking the tip of the Big Dipper's handle.", bv = -0.19),
+        star("star_spica", "Spica", "Alpha Virginis · HIP 65474", 201.298, -11.161, 250.0, "B1III-IV", 25300.0, 7.47, 11.43, 20512.0, 0.97, -3.55, 0xFF9EC5FF, "Close spectroscopic binary of two massive hot blue giants.", bv = -0.23, pmMasYr = 52.8),
+        star("star_bellatrix", "Bellatrix", "Gamma Orionis · HIP 25336", 81.283, 6.350, 250.0, "B2III", 21800.0, 5.75, 8.6, 9211.0, 1.64, -2.78, 0xFFA6CBFF, "Blue-white giant marking Orion's left shoulder.", bv = -0.22),
+        star("star_canopus", "Canopus", "Alpha Carinae · HIP 30438", 95.988, -52.696, 310.0, "A9II", 7400.0, 73.3, 8.0, 10700.0, -0.74, -5.71, 0xFFF2F6FF, "Second-brightest star in Earth's sky, a luminous yellow-white bright giant.", bv = 0.15, pmMasYr = 30.8),
+        star("star_polaris", "Polaris", "Alpha Ursae Minoris · HIP 11767", 37.954, 89.264, 433.0, "F7Ib", 6015.0, 37.5, 5.4, 1260.0, 1.98, -3.6, 0xFFFFF1C9, "The North Star—a yellow supergiant Cepheid variable aligned with Earth's north pole.", bv = 0.60, pmMasYr = 44.5),
         star("star_kepler186", "Kepler-186", "KOI-571", 298.653, 43.955, 579.0, "M1V", 3755.0, 0.523, 0.544, 0.055, 14.62, 8.3, 0xFFFF8858, "Red dwarf hosting Kepler-186f, the first validated Earth-size habitable-zone exoplanet."),
-        star("star_betelgeuse", "Betelgeuse", "Alpha Orionis · HIP 27989", 88.793, 7.407, 548.0, "M1-2Ia-ab", 3600.0, 764.0, 16.5, 126000.0, 0.42, -5.85, 0xFFFF6D3B, "Colossal red supergiant in Orion nearing the end of its stellar life."),
-        star("star_antares", "Antares", "Alpha Scorpii · HIP 80763", 247.352, -26.432, 550.0, "M1.5Iab", 3660.0, 680.0, 12.0, 75900.0, 0.96, -5.28, 0xFFFF6233, "Heart of Scorpius—an immense red supergiant shining thousands of times brighter than the Sun."),
-        star("star_rigel", "Rigel", "Beta Orionis · HIP 24436", 78.634, -8.202, 863.0, "B8Ia", 12100.0, 78.9, 21.0, 120000.0, 0.13, -7.84, 0xFFBCD9FF, "Luminous blue supergiant illuminating the Witch Head reflection nebula."),
+        star("star_betelgeuse", "Betelgeuse", "Alpha Orionis · HIP 27989", 88.793, 7.407, 548.0, "M1-2Ia-ab", 3600.0, 764.0, 16.5, 126000.0, 0.42, -5.85, 0xFFFF6D3B, "Colossal red supergiant in Orion nearing the end of its stellar life.", bv = 1.85, pmMasYr = 27.5),
+        star("star_antares", "Antares", "Alpha Scorpii · HIP 80763", 247.352, -26.432, 550.0, "M1.5Iab", 3660.0, 680.0, 12.0, 75900.0, 0.96, -5.28, 0xFFFF6233, "Heart of Scorpius—an immense red supergiant shining thousands of times brighter than the Sun.", bv = 1.83, pmMasYr = 25.4),
+        star("star_rigel", "Rigel", "Beta Orionis · HIP 24436", 78.634, -8.202, 863.0, "B8Ia", 12100.0, 78.9, 21.0, 120000.0, 0.13, -7.84, 0xFFBCD9FF, "Luminous blue supergiant illuminating the Witch Head reflection nebula.", bv = -0.03, pmMasYr = 1.4),
         star("star_mintaka", "Mintaka", "Delta Orionis · HIP 25930", 83.002, -0.299, 1200.0, "O9.5II", 29500.0, 16.5, 24.0, 190000.0, 2.23, -5.8, 0xFF8BB8FF, "Westernmost star of Orion's Belt."),
         star("star_alnilam", "Alnilam", "Epsilon Orionis · HIP 26311", 84.053, -1.202, 1340.0, "B0Ia", 27500.0, 32.4, 40.0, 537000.0, 1.69, -6.89, 0xFF91BDFF, "Center star of Orion's Belt, an extremely luminous blue supergiant."),
         star("star_alnitak", "Alnitak", "Zeta Orionis · HIP 26727", 85.190, -1.943, 1260.0, "O9.5Ib", 29500.0, 20.0, 33.0, 250000.0, 1.77, -6.0, 0xFF8BB8FF, "Easternmost star of Orion's Belt near the Horsehead and Flame nebulae."),
         star("star_saiph", "Saiph", "Kappa Orionis · HIP 27366", 86.939, -9.670, 650.0, "B0.5Ia", 26500.0, 22.2, 15.5, 56881.0, 2.09, -4.65, 0xFF94C0FF, "Blue supergiant marking Orion's right knee."),
-        star("star_deneb", "Deneb", "Alpha Cygni · HIP 102098", 310.358, 45.280, 2615.0, "A2Ia", 8525.0, 203.0, 19.0, 196000.0, 1.25, -8.38, 0xFFE6F0FF, "One of the most luminous stars in the Milky Way, tail of Cygnus."),
+        star("star_deneb", "Deneb", "Alpha Cygni · HIP 102098", 310.358, 45.280, 2615.0, "A2Ia", 8525.0, 203.0, 19.0, 196000.0, 1.25, -8.38, 0xFFE6F0FF, "One of the most luminous stars in the Milky Way, tail of Cygnus.", bv = 0.09, pmMasYr = 2.8),
         star("star_schedar", "Schedar", "Alpha Cassiopeiae · HIP 3179", 10.127, 56.537, 228.0, "K0IIIa", 4530.0, 45.4, 4.0, 676.0, 2.24, -1.99, 0xFFFFB76E, "Orange giant in Cassiopeia."),
         star("star_caph", "Caph", "Beta Cassiopeiae · HIP 746", 2.295, 59.150, 54.7, "F2III", 7079.0, 3.5, 1.91, 27.3, 2.28, 1.16, 0xFFFFF4DC, "Delta Scuti variable giant star in Cassiopeia."),
-        star("star_acrux", "Acrux", "Alpha Crucis · HIP 60718", 186.650, -63.099, 321.0, "B0.5IV", 28000.0, 7.8, 17.8, 25000.0, 0.76, -4.19, 0xFF93BEFF, "Brightest star of the Southern Cross (Crux)."),
+        star("star_acrux", "Acrux", "Alpha Crucis · HIP 60718", 186.650, -63.099, 321.0, "B0.5IV", 28000.0, 7.8, 17.8, 25000.0, 0.76, -4.19, 0xFF93BEFF, "Brightest star of the Southern Cross (Crux).", bv = -0.24),
         // Additional real constellation anchor stars (Hipparcos/Gaia)
         star("star_phecda", "Phecda", "Gamma Ursae Majoris · HIP 58001", 178.458, 53.695, 83.2, "A0Ve", 9355.0, 3.04, 2.94, 65.0, 2.44, 0.40, 0xFFD9EAFF, "Lower-left bowl star of the Big Dipper in Ursa Major."),
         star("star_megrez", "Megrez", "Delta Ursae Majoris · HIP 59774", 183.856, 57.033, 80.5, "A3V", 9480.0, 1.4, 1.63, 14.0, 3.31, 1.34, 0xFFE2EEFF, "Faintest of the seven Big Dipper stars, joining bowl and handle."),
@@ -158,6 +164,8 @@ object DeepSpaceCatalog {
             atmosphereDensity = 0.45f,
             surfaceDesc = "Confirmed rocky exoplanet inside Proxima Centauri's habitable zone",
             discoveryInfo = "Anglada-Escudé et al., 2016 (Radial Velocity)",
+            discoveryMethod = "Radial Velocity",
+            discoveryYear = 2016,
             dataSource = "NASA Exoplanet Archive",
             dataQuality = DataQuality.CONFIRMED,
             visualStyle = VisualStyle.EXO_OCEAN,
@@ -166,7 +174,9 @@ object DeepSpaceCatalog {
             raDeg = 217.429,
             decDeg = -62.679,
             distanceFromEarthLy = 4.2465,
-            description = "Closest known exoplanet to Earth, orbiting within the conservative habitable zone of Proxima Centauri."
+            description = "Closest known exoplanet to Earth, orbiting within the conservative habitable zone of Proxima Centauri.",
+            uncertaintyNote = "Non-transiting RV detection (M sin i minimum mass); radius and atmosphere remain unmeasured.",
+            visualizationType = VisualizationType.MODEL_BASED
         ),
         AstronomicalObject(
             id = "exo_trappist_1e",
@@ -189,6 +199,8 @@ object DeepSpaceCatalog {
             atmosphereDensity = 0.6f,
             surfaceDesc = "Dense iron-rich rocky world receiving ~66% of Earth's solar flux",
             discoveryInfo = "Gillon et al., 2017 (Transit)",
+            discoveryMethod = "Transit",
+            discoveryYear = 2017,
             dataSource = "NASA Exoplanet Archive",
             dataQuality = DataQuality.CONFIRMED,
             visualStyle = VisualStyle.EXO_OCEAN,
@@ -196,7 +208,9 @@ object DeepSpaceCatalog {
             secondaryColorHex = 0xFF3F6212,
             raDeg = 346.622,
             decDeg = -5.041,
-            distanceFromEarthLy = 40.66
+            distanceFromEarthLy = 40.66,
+            uncertaintyNote = "Surface appearance and ocean coverage are model-inferred; JWST atmospheric spectra are still constraining volatile retention.",
+            visualizationType = VisualizationType.MODEL_BASED
         ),
         AstronomicalObject(
             id = "exo_trappist_1f",
@@ -219,6 +233,8 @@ object DeepSpaceCatalog {
             atmosphereDensity = 0.5f,
             surfaceDesc = "Likely volatile-rich icy ocean world in outer habitable zone",
             discoveryInfo = "Gillon et al., 2017 (Transit)",
+            discoveryMethod = "Transit",
+            discoveryYear = 2017,
             dataSource = "NASA Exoplanet Archive",
             dataQuality = DataQuality.CONFIRMED,
             visualStyle = VisualStyle.ICE_DWARF,
@@ -226,7 +242,9 @@ object DeepSpaceCatalog {
             secondaryColorHex = 0xFF1E3A8A,
             raDeg = 346.622,
             decDeg = -5.041,
-            distanceFromEarthLy = 40.66
+            distanceFromEarthLy = 40.66,
+            uncertaintyNote = "Bulk density suggests volatile enrichment; surface ice-shell visualization is model-based.",
+            visualizationType = VisualizationType.MODEL_BASED
         ),
         AstronomicalObject(
             id = "exo_51peg_b",
@@ -249,6 +267,8 @@ object DeepSpaceCatalog {
             atmosphereDensity = 1.1f,
             surfaceDesc = "Scorched gas giant orbiting 7 times closer to its star than Mercury",
             discoveryInfo = "Mayor & Queloz, 1995 (Nobel Prize 2019)",
+            discoveryMethod = "Radial Velocity",
+            discoveryYear = 1995,
             dataSource = "NASA Exoplanet Archive",
             dataQuality = DataQuality.CONFIRMED,
             visualStyle = VisualStyle.JUPITER_BANDED,
@@ -256,7 +276,9 @@ object DeepSpaceCatalog {
             secondaryColorHex = 0xFF7C2D12,
             raDeg = 344.367,
             decDeg = 20.769,
-            distanceFromEarthLy = 50.63
+            distanceFromEarthLy = 50.63,
+            uncertaintyNote = "Non-transiting hot Jupiter; mass is M sin i minimum and radius is estimated from gas-giant models.",
+            visualizationType = VisualizationType.MODEL_BASED
         ),
         AstronomicalObject(
             id = "exo_hd189733_b",
@@ -278,6 +300,8 @@ object DeepSpaceCatalog {
             atmosphereDensity = 1.2f,
             surfaceDesc = "Extreme hot Jupiter where molten glass rains sideways",
             discoveryInfo = "Bouchy et al., 2005",
+            discoveryMethod = "Transit & Radial Velocity",
+            discoveryYear = 2005,
             dataSource = "NASA Exoplanet Archive",
             dataQuality = DataQuality.CONFIRMED,
             visualStyle = VisualStyle.NEPTUNE_STORM,
@@ -285,7 +309,9 @@ object DeepSpaceCatalog {
             secondaryColorHex = 0xFF0F172A,
             raDeg = 300.182,
             decDeg = 22.711,
-            distanceFromEarthLy = 64.5
+            distanceFromEarthLy = 64.5,
+            uncertaintyNote = "Azure scattered-light color measured by HST STIS; storm band structure is model-based.",
+            visualizationType = VisualizationType.MODEL_BASED
         ),
         AstronomicalObject(
             id = "exo_kepler186_f",
@@ -307,6 +333,8 @@ object DeepSpaceCatalog {
             atmosphereDensity = 0.7f,
             surfaceDesc = "Unknown (mass unmeasured; likely rocky based on radius)",
             discoveryInfo = "Quintana et al., 2014 (Kepler Transit)",
+            discoveryMethod = "Transit",
+            discoveryYear = 2014,
             dataSource = "NASA Exoplanet Archive",
             dataQuality = DataQuality.CONFIRMED,
             visualStyle = VisualStyle.EXO_DESERT,
@@ -314,7 +342,9 @@ object DeepSpaceCatalog {
             secondaryColorHex = 0xFF475569,
             raDeg = 298.653,
             decDeg = 43.955,
-            distanceFromEarthLy = 579.0
+            distanceFromEarthLy = 579.0,
+            uncertaintyNote = "Transit radius measured only; mass, composition, and atmosphere remain unmeasured.",
+            visualizationType = VisualizationType.MODEL_BASED
         )
     )
 
@@ -335,6 +365,8 @@ object DeepSpaceCatalog {
             atmosphereDensity = 1.0f,
             surfaceDesc = "Event Horizon (Rs ≈ 12 million km); no solid surface",
             discoveryInfo = "Balick & Brown 1974; EHT imaged 2022",
+            discoveryMethod = "Radio interferometry / VLBI",
+            discoveryYear = 1974,
             dataSource = "Event Horizon Telescope / GRAVITY",
             dataQuality = DataQuality.CONFIRMED,
             visualStyle = VisualStyle.BLACK_HOLE,
@@ -343,7 +375,9 @@ object DeepSpaceCatalog {
             raDeg = 266.4168,
             decDeg = -29.0078,
             distanceFromEarthLy = 26_673.0,
-            description = "The 4.15-million-solar-mass supermassive black hole anchoring the dynamical center of the Milky Way."
+            description = "The 4.15-million-solar-mass supermassive black hole anchoring the dynamical center of the Milky Way.",
+            uncertaintyNote = "Relativistic shadow & gravitational lensing are physically inspired real-time raymarched models grounded in EHT/GRAVITY mass and distance.",
+            visualizationType = VisualizationType.MODEL_BASED
         ),
         AstronomicalObject(
             id = "bh_cygx1",
@@ -359,6 +393,8 @@ object DeepSpaceCatalog {
             atmosphereDensity = 1.0f,
             surfaceDesc = "Schwarzschild Event Horizon (Rs ≈ 62.6 km)",
             discoveryInfo = "Uhuru X-ray satellite, 1964 / 1971",
+            discoveryMethod = "X-ray astronomy",
+            discoveryYear = 1964,
             dataSource = "VLBA / Miller-Jones et al. 2021",
             dataQuality = DataQuality.CONFIRMED,
             visualStyle = VisualStyle.BLACK_HOLE,
@@ -367,7 +403,9 @@ object DeepSpaceCatalog {
             raDeg = 299.5903,
             decDeg = 35.2016,
             distanceFromEarthLy = 7_200.0,
-            description = "One of the strongest X-ray sources seen from Earth and the first widely accepted stellar-mass black hole."
+            description = "One of the strongest X-ray sources seen from Earth and the first widely accepted stellar-mass black hole.",
+            uncertaintyNote = "Accretion disk & gravitational lensing geometry are model-based visualizations using VLBA dynamical mass.",
+            visualizationType = VisualizationType.MODEL_BASED
         ),
         AstronomicalObject(
             id = "bh_m87",
@@ -383,6 +421,8 @@ object DeepSpaceCatalog {
             atmosphereDensity = 1.2f,
             surfaceDesc = "Event Horizon larger than Pluto's orbit (Rs ≈ 128 AU)",
             discoveryInfo = "Event Horizon Telescope Collaboration, 2019",
+            discoveryMethod = "VLBI Event Horizon Telescope",
+            discoveryYear = 2019,
             dataSource = "EHT Collaboration",
             dataQuality = DataQuality.CONFIRMED,
             visualStyle = VisualStyle.BLACK_HOLE,
@@ -391,32 +431,42 @@ object DeepSpaceCatalog {
             raDeg = 187.7059,
             decDeg = 12.3911,
             distanceFromEarthLy = 53_500_000.0,
-            description = "The 6.5-billion-solar-mass supermassive black hole at the heart of Messier 87, launching a relativistic jet."
+            description = "The 6.5-billion-solar-mass supermassive black hole at the heart of Messier 87, launching a relativistic jet.",
+            redshift = 0.00428,
+            uncertaintyNote = "Lensed photon ring & accretion torus represent model-based GR raymarching calibrated to EHT M87* parameters.",
+            visualizationType = VisualizationType.MODEL_BASED
         ),
         AstronomicalObject(
             id = "bh_ton618",
             name = "TON 618",
             catalogId = "FBQS J122824.9+312837",
-            type = ObjectType.BLACK_HOLE,
-            subType = "Ultramassive Quasar Black Hole",
+            type = ObjectType.QUASAR,
+            subType = "Hyperluminous Radio-Loud Quasar",
             baseCoord = CosmicCoord.fromEquatorialLy(187.104, 31.477, 10_400_000_000.0),
             radiusKm = 1.95e11,
             massKg = 6.6e10 * 1.98847e30,
             luminositySolar = 1.4e14,
-            atmosphereDesc = "Hyper-luminous quasar accretion disk",
+            apparentMagnitude = 15.9,
+            atmosphereDesc = "Hyper-luminous quasar accretion disk & relativistic bipolar jets",
             atmosphereColorHex = 0xFF60A5FA,
             atmosphereDensity = 1.5f,
-            surfaceDesc = "Ultramassive Event Horizon (~1,300 AU radius)",
+            surfaceDesc = "Ultramassive Event Horizon (~1,300 AU radius) powering a Lyman-alpha quasar",
             discoveryInfo = "Tonantzintla Survey, 1957",
+            discoveryMethod = "Optical ultraviolet-excess survey",
+            discoveryYear = 1957,
             dataSource = "SDSS / Shemmer et al.",
             dataQuality = DataQuality.ESTIMATED,
-            visualStyle = VisualStyle.BLACK_HOLE,
+            visualStyle = VisualStyle.QUASAR_AGN,
             primaryColorHex = 0xFF7DD3FC,
             secondaryColorHex = 0xFFF59E0B,
             raDeg = 187.104,
             decDeg = 31.477,
             distanceFromEarthLy = 10_400_000_000.0,
-            description = "A hyper-luminous quasar housing one of the most massive black holes known (~66 billion solar masses estimated)."
+            description = "A hyper-luminous quasar housing one of the most massive black holes known (~66 billion solar masses estimated).",
+            redshift = 2.219,
+            morphology = "QSO (Radio-Loud Quasar)",
+            uncertaintyNote = "Mass (~6.6e10 M☉) inferred from broad emission line scaling relations; relativistic jet & disk structure are model-based.",
+            visualizationType = VisualizationType.MODEL_BASED
         ),
         AstronomicalObject(
             id = "ns_crab_pulsar",
@@ -429,19 +479,23 @@ object DeepSpaceCatalog {
             massKg = 1.4 * 1.98847e30,
             rotationPeriodHours = 0.00000919, // 33.08 ms
             meanTempK = 1_600_000.0,
-            atmosphereDesc = "Relativistic pulsar wind magnetosphere",
+            atmosphereDesc = "Relativistic pulsar wind magnetosphere & synchrotron dipole beams",
             atmosphereColorHex = 0xFF67E8F9,
             atmosphereDensity = 0.9f,
             surfaceDesc = "Degenerate neutron-rich crust spinning 30.2 times per second",
             discoveryInfo = "SN 1054 supernova remnant; pulsar 1968",
+            discoveryMethod = "Radio pulsar timing",
+            discoveryYear = 1968,
             dataSource = "Chandra / Jodrell Bank",
             dataQuality = DataQuality.CONFIRMED,
-            visualStyle = VisualStyle.STAR_PLASMA,
+            visualStyle = VisualStyle.PULSAR_MAGNETOSPHERE,
             primaryColorHex = 0xFFA5F3FC,
             secondaryColorHex = 0xFF3B82F6,
             raDeg = 83.6331,
             decDeg = 22.0145,
-            distanceFromEarthLy = 6_500.0
+            distanceFromEarthLy = 6_500.0,
+            uncertaintyNote = "Neutron-star crust, magnetic obliquity, and synchrotron beams are physically modeled visualizations.",
+            visualizationType = VisualizationType.MODEL_BASED
         )
     )
 
@@ -602,6 +656,7 @@ object DeepSpaceCatalog {
             baseCoord = CosmicCoord.fromEquatorialLy(266.4168, -29.0078, 26_673.0),
             radiusKm = 52_850.0 * CosmicConstants.KM_PER_LY,
             massKg = 1.15e12 * 1.98847e30,
+            inclinationDeg = 0.0,
             surfaceDesc = "Barred spiral disk containing 100–400 billion stars, dust lanes, and dark matter halo",
             dataSource = "ESA Gaia / NASA",
             dataQuality = DataQuality.ESTIMATED,
@@ -611,7 +666,10 @@ object DeepSpaceCatalog {
             raDeg = 266.4168,
             decDeg = -29.0078,
             distanceFromEarthLy = 26_673.0,
-            description = "Our home galaxy—a barred spiral spanning over 105,700 light-years across."
+            description = "Our home galaxy—a barred spiral spanning over 105,700 light-years across.",
+            morphology = "SBbc",
+            uncertaintyNote = "Global face-on disk reconstruction inferred from Gaia DR3, VLBI masers, and infrared dust mapping.",
+            visualizationType = VisualizationType.MODEL_BASED
         ),
         AstronomicalObject(
             id = "gal_andromeda",
@@ -622,9 +680,12 @@ object DeepSpaceCatalog {
             baseCoord = CosmicCoord.fromEquatorialLy(10.6847, 41.2687, 2_537_000.0),
             radiusKm = 76_000.0 * CosmicConstants.KM_PER_LY,
             massKg = 1.5e12 * 1.98847e30,
+            inclinationDeg = 77.5,
             apparentMagnitude = 3.44,
             surfaceDesc = "Trillion-star spiral neighbor approaching the Milky Way at ~110 km/s",
             discoveryInfo = "Abd al-Rahman al-Sufi, 964 CE",
+            discoveryMethod = "Naked-eye observation",
+            discoveryYear = 964,
             dataSource = "SIMBAD / NED",
             dataQuality = DataQuality.CONFIRMED,
             visualStyle = VisualStyle.GALAXY_SPIRAL,
@@ -633,7 +694,9 @@ object DeepSpaceCatalog {
             raDeg = 10.6847,
             decDeg = 41.2687,
             distanceFromEarthLy = 2_537_000.0,
-            description = "The largest spiral galaxy in the Local Group and most distant object routinely visible to the naked eye."
+            description = "The largest spiral galaxy in the Local Group and most distant object routinely visible to the naked eye.",
+            redshift = -0.001001,
+            morphology = "SA(s)b"
         ),
         AstronomicalObject(
             id = "gal_triangulum",
@@ -644,6 +707,7 @@ object DeepSpaceCatalog {
             baseCoord = CosmicCoord.fromEquatorialLy(23.4621, 30.6602, 2_730_000.0),
             radiusKm = 30_500.0 * CosmicConstants.KM_PER_LY,
             massKg = 5.0e10 * 1.98847e30,
+            inclinationDeg = 54.0,
             apparentMagnitude = 5.72,
             surfaceDesc = "Unbarred spiral galaxy rich in H-II star-forming regions",
             dataSource = "SIMBAD / NED",
@@ -653,7 +717,9 @@ object DeepSpaceCatalog {
             secondaryColorHex = 0xFFF472B6,
             raDeg = 23.4621,
             decDeg = 30.6602,
-            distanceFromEarthLy = 2_730_000.0
+            distanceFromEarthLy = 2_730_000.0,
+            redshift = -0.000597,
+            morphology = "SA(s)cd"
         ),
         AstronomicalObject(
             id = "gal_lmc",
@@ -664,6 +730,7 @@ object DeepSpaceCatalog {
             baseCoord = CosmicCoord.fromEquatorialLy(80.8942, -69.7561, 163_000.0),
             radiusKm = 16_100.0 * CosmicConstants.KM_PER_LY,
             massKg = 1.38e11 * 1.98847e30,
+            inclinationDeg = 35.0,
             apparentMagnitude = 0.9,
             surfaceDesc = "Satellite galaxy of the Milky Way hosting the Tarantula Nebula",
             dataSource = "NASA / ESA",
@@ -673,7 +740,9 @@ object DeepSpaceCatalog {
             secondaryColorHex = 0xFFF472B6,
             raDeg = 80.8942,
             decDeg = -69.7561,
-            distanceFromEarthLy = 163_000.0
+            distanceFromEarthLy = 163_000.0,
+            redshift = 0.000927,
+            morphology = "SB(s)m"
         ),
         AstronomicalObject(
             id = "gal_whirlpool",
@@ -684,9 +753,12 @@ object DeepSpaceCatalog {
             baseCoord = CosmicCoord.fromEquatorialLy(202.4696, 47.1953, 31_000_000.0),
             radiusKm = 38_450.0 * CosmicConstants.KM_PER_LY,
             massKg = 1.6e11 * 1.98847e30,
+            inclinationDeg = 20.0,
             apparentMagnitude = 8.4,
             surfaceDesc = "Face-on grand-design spiral interacting tidally with NGC 5195",
             discoveryInfo = "Charles Messier, 1773",
+            discoveryMethod = "Optical telescope",
+            discoveryYear = 1773,
             dataSource = "HST / NED",
             dataQuality = DataQuality.CONFIRMED,
             visualStyle = VisualStyle.GALAXY_SPIRAL,
@@ -694,7 +766,9 @@ object DeepSpaceCatalog {
             secondaryColorHex = 0xFFFDA4AF,
             raDeg = 202.4696,
             decDeg = 47.1953,
-            distanceFromEarthLy = 31_000_000.0
+            distanceFromEarthLy = 31_000_000.0,
+            redshift = 0.001544,
+            morphology = "SA(s)bc pec"
         ),
         AstronomicalObject(
             id = "gal_sombrero",
@@ -705,17 +779,22 @@ object DeepSpaceCatalog {
             baseCoord = CosmicCoord.fromEquatorialLy(189.9976, -11.6231, 31_100_000.0),
             radiusKm = 25_000.0 * CosmicConstants.KM_PER_LY,
             massKg = 8.0e11 * 1.98847e30,
+            inclinationDeg = 84.0,
             apparentMagnitude = 8.0,
             surfaceDesc = "Bright diffuse central bulge bisected by a symmetric equatorial dust ring",
             discoveryInfo = "Pierre Méchain, 1781",
+            discoveryMethod = "Optical telescope",
+            discoveryYear = 1781,
             dataSource = "HST / Spitzer",
             dataQuality = DataQuality.CONFIRMED,
-            visualStyle = VisualStyle.GALAXY_ELLIPTICAL,
+            visualStyle = VisualStyle.GALAXY_LENTICULAR,
             primaryColorHex = 0xFFFDE68A,
             secondaryColorHex = 0xFF93C5FD,
             raDeg = 189.9976,
             decDeg = -11.6231,
-            distanceFromEarthLy = 31_100_000.0
+            distanceFromEarthLy = 31_100_000.0,
+            redshift = 0.003416,
+            morphology = "SA(s)a / S0"
         ),
         AstronomicalObject(
             id = "gal_m87",
@@ -729,6 +808,8 @@ object DeepSpaceCatalog {
             apparentMagnitude = 8.6,
             surfaceDesc = "Supergiant elliptical core of the Virgo Cluster hosting ~12,000 globular clusters",
             discoveryInfo = "Charles Messier, 1781",
+            discoveryMethod = "Optical telescope",
+            discoveryYear = 1781,
             dataSource = "NASA / EHT / NED",
             dataQuality = DataQuality.CONFIRMED,
             visualStyle = VisualStyle.GALAXY_ELLIPTICAL,
@@ -736,7 +817,9 @@ object DeepSpaceCatalog {
             secondaryColorHex = 0xFFFB923C,
             raDeg = 187.7059,
             decDeg = 12.3911,
-            distanceFromEarthLy = 53_500_000.0
+            distanceFromEarthLy = 53_500_000.0,
+            redshift = 0.004283,
+            morphology = "E+0-1 pec"
         ),
 
         // LARGE-SCALE COSMIC STRUCTURES
@@ -757,7 +840,10 @@ object DeepSpaceCatalog {
             secondaryColorHex = 0xFF38BDF8,
             raDeg = 186.63,
             decDeg = 12.72,
-            distanceFromEarthLy = 53_800_000.0
+            distanceFromEarthLy = 53_800_000.0,
+            redshift = 0.0038,
+            uncertaintyNote = "Simplified large-scale cluster visualization representing >1,300 member galaxies and intracluster gas.",
+            visualizationType = VisualizationType.SIMPLIFIED_VISUALIZATION
         ),
         AstronomicalObject(
             id = "struct_coma_cluster",
@@ -776,7 +862,10 @@ object DeepSpaceCatalog {
             secondaryColorHex = 0xFFF59E0B,
             raDeg = 194.95,
             decDeg = 27.98,
-            distanceFromEarthLy = 321_000_000.0
+            distanceFromEarthLy = 321_000_000.0,
+            redshift = 0.0231,
+            uncertaintyNote = "Simplified large-scale galaxy cluster schematic grounded in Abell 1656 coordinates and virial mass.",
+            visualizationType = VisualizationType.SIMPLIFIED_VISUALIZATION
         ),
         AstronomicalObject(
             id = "struct_laniakea",
@@ -789,6 +878,8 @@ object DeepSpaceCatalog {
             massKg = 1.0e17 * 1.98847e30,
             surfaceDesc = "520-million-ly cosmic watershed flowing toward the Great Attractor",
             discoveryInfo = "Tully, Courtois, Hoffman & Pomarède, 2014",
+            discoveryMethod = "Cosmicflows peculiar-velocity mapping",
+            discoveryYear = 2014,
             dataSource = "Cosmicflows-2 / 4",
             dataQuality = DataQuality.ESTIMATED,
             visualStyle = VisualStyle.COSMIC_FILAMENT,
@@ -797,7 +888,10 @@ object DeepSpaceCatalog {
             raDeg = 158.0,
             decDeg = -45.0,
             distanceFromEarthLy = 250_000_000.0,
-            description = "Our home supercluster spanning ~520 million light-years, containing the Milky Way, Virgo, and Hydra-Centaurus clusters."
+            description = "Our home supercluster spanning ~520 million light-years, containing the Milky Way, Virgo, and Hydra-Centaurus clusters.",
+            redshift = 0.017,
+            uncertaintyNote = "Simplified cosmic-web watershed schematic reconstructed from galaxy peculiar velocity flows.",
+            visualizationType = VisualizationType.SIMPLIFIED_VISUALIZATION
         ),
         AstronomicalObject(
             id = "struct_bootes_void",
@@ -809,6 +903,8 @@ object DeepSpaceCatalog {
             radiusKm = 165_000_000.0 * CosmicConstants.KM_PER_LY,
             surfaceDesc = "Nearly empty spherical underdensity containing only ~60 known galaxies",
             discoveryInfo = "Kirshner, Oemler, Schechter & Shectman, 1981",
+            discoveryMethod = "Deep galaxy redshift survey",
+            discoveryYear = 1981,
             dataSource = "SDSS / Kirshner et al.",
             dataQuality = DataQuality.CONFIRMED,
             visualStyle = VisualStyle.COSMIC_VOID,
@@ -816,7 +912,10 @@ object DeepSpaceCatalog {
             secondaryColorHex = 0xFF6366F1,
             raDeg = 222.5,
             decDeg = 46.0,
-            distanceFromEarthLy = 700_000_000.0
+            distanceFromEarthLy = 700_000_000.0,
+            redshift = 0.052,
+            uncertaintyNote = "Simplified volumetric boundary showing an observed ~330 Mly galaxy underdensity.",
+            visualizationType = VisualizationType.SIMPLIFIED_VISUALIZATION
         ),
         AstronomicalObject(
             id = "struct_hercules_wall",
@@ -828,6 +927,8 @@ object DeepSpaceCatalog {
             radiusKm = 2_500_000_000.0 * CosmicConstants.KM_PER_LY,
             surfaceDesc = "Vast gamma-ray burst overdensity filament at cosmological redshift z ≈ 1.6–2.1",
             discoveryInfo = "Horváth, Hakkila & Bagoly, 2013",
+            discoveryMethod = "Gamma-ray burst clustering",
+            discoveryYear = 2013,
             dataSource = "Swift / Fermi GRB Survey",
             dataQuality = DataQuality.ESTIMATED,
             visualStyle = VisualStyle.COSMIC_FILAMENT,
@@ -835,7 +936,10 @@ object DeepSpaceCatalog {
             secondaryColorHex = 0xFF38BDF8,
             raDeg = 247.0,
             decDeg = 35.0,
-            distanceFromEarthLy = 10_000_000_000.0
+            distanceFromEarthLy = 10_000_000_000.0,
+            redshift = 1.85,
+            uncertaintyNote = "Simplified visualization of a debated statistical GRB clustering region; exact filament bounds remain uncertain.",
+            visualizationType = VisualizationType.SIMPLIFIED_VISUALIZATION
         )
     )
 

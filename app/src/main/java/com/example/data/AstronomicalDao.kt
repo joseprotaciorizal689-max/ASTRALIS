@@ -14,6 +14,9 @@ interface AstronomicalDao {
     @Insert(onConflict = OnConflictStrategy.REPLACE)
     suspend fun insertAll(items: List<AstronomicalEntity>)
 
+    @Query("DELETE FROM astronomical_objects")
+    suspend fun deleteAll()
+
     @Query(
         """
         SELECT * FROM astronomical_objects
@@ -23,9 +26,10 @@ interface AstronomicalDao {
             OR alternateNames LIKE '%' || :query || '%'
             OR catalogId LIKE '%' || :query || '%'
             OR subType LIKE '%' || :query || '%'
+            OR COALESCE(morphology, '') LIKE '%' || :query || '%'
           )
         ORDER BY
-          CASE WHEN name LIKE :query || '%' THEN 0 ELSE 1 END,
+          CASE WHEN name LIKE :query || '%' OR catalogId LIKE :query || '%' THEN 0 ELSE 1 END,
           distanceFromEarthLy ASC,
           name ASC
         LIMIT :limit

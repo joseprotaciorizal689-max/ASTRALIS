@@ -174,6 +174,113 @@ object DeepSkyCloudFactory {
                         size = 1.4f + rng.nextFloat() * 2.1f
                     }
                 }
+                VisualStyle.GALAXY_LENTICULAR -> {
+                    val isBulge = i < particleCount * 0.38
+                    if (isBulge) {
+                        val rad = rng.nextFloat().let { it * it } * 0.28f
+                        val theta = rng.nextFloat() * (2.0 * PI).toFloat()
+                        val phi = acos(2f * rng.nextFloat() - 1f)
+                        x = rad * sin(phi) * cos(theta)
+                        y = rad * cos(phi) * 0.52f
+                        z = rad * sin(phi) * sin(theta)
+                        r = c1[0]; g = c1[1]; b = c1[2]
+                        kind = if (rng.nextFloat() < 0.72f) 1f else 0f
+                        size = if (kind > 0.5f) 1.3f + (1f - rad) * 1.8f else 2.4f + rng.nextFloat() * 1.6f
+                    } else {
+                        val rad = 0.14f + rng.nextFloat().pow(0.85f) * 0.76f
+                        val theta = rng.nextFloat() * (2.0 * PI).toFloat()
+                        val thick = (0.06f * (1f - rad * 0.65f)) * (rng.nextFloat() - 0.5f) * 2f
+                        x = rad * cos(theta)
+                        y = thick
+                        z = rad * sin(theta)
+                        val blend = rad
+                        r = c1[0] * (1f - blend) + c2[0] * blend
+                        g = c1[1] * (1f - blend) + c2[1] * blend
+                        b = c1[2] * (1f - blend) + c2[2] * blend
+                        kind = if (rng.nextFloat() < 0.75f) 1f else 0f
+                        size = if (kind > 0.5f) 1.1f + rng.nextFloat() * 1.6f else 2.0f + rng.nextFloat() * 1.7f
+                    }
+                }
+                VisualStyle.GALAXY_RING -> {
+                    val roll = rng.nextFloat()
+                    if (roll < 0.26f) {
+                        // Isolated golden central spheroidal bulge
+                        val rad = rng.nextFloat().let { it * it } * 0.18f
+                        val theta = rng.nextFloat() * (2.0 * PI).toFloat()
+                        val phi = acos(2f * rng.nextFloat() - 1f)
+                        x = rad * sin(phi) * cos(theta)
+                        y = rad * cos(phi) * 0.62f
+                        z = rad * sin(phi) * sin(theta)
+                        r = 1.0f; g = 0.85f; b = 0.56f
+                        kind = if (rng.nextFloat() < 0.76f) 1f else 0f
+                        size = 1.4f + (1f - rad) * 1.8f
+                    } else if (roll < 0.34f) {
+                        // Faint radial collisional spokes linking core to outer ring
+                        val spokeIdx = i % 7
+                        val theta = spokeIdx * (2.0 * PI / 7.0).toFloat() + (rng.nextFloat() - 0.5f) * 0.14f
+                        val rad = 0.20f + rng.nextFloat() * 0.38f
+                        x = rad * cos(theta)
+                        y = (rng.nextFloat() - 0.5f) * 0.04f
+                        z = rad * sin(theta)
+                        r = c2[0]; g = c2[1]; b = c2[2]
+                        kind = 0f
+                        size = 1.8f + rng.nextFloat() * 1.4f
+                    } else {
+                        // Luminous outer star-forming ring
+                        val theta = rng.nextFloat() * (2.0 * PI).toFloat()
+                        val ringRad = 0.56f + (rng.nextFloat() - 0.5f) * 0.15f
+                        x = ringRad * cos(theta)
+                        y = (rng.nextFloat() - 0.5f) * 0.045f
+                        z = ringRad * sin(theta)
+                        if (rng.nextFloat() < 0.22f) {
+                            r = 0.98f; g = 0.34f; b = 0.66f
+                            kind = 1f
+                            size = 1.7f + rng.nextFloat() * 1.9f
+                        } else {
+                            r = c1[0]; g = c1[1]; b = c1[2]
+                            kind = if (rng.nextFloat() < 0.78f) 1f else 0f
+                            size = 1.3f + rng.nextFloat() * 1.9f
+                        }
+                    }
+                }
+                VisualStyle.GALAXY_MERGER -> {
+                    val roll = rng.nextFloat()
+                    if (roll < 0.34f) {
+                        // Dual colliding galactic nuclei
+                        val isA = (i % 2 == 0)
+                        val cx = if (isA) -0.22f else 0.24f
+                        val cy = if (isA) 0.04f else -0.04f
+                        val cz = if (isA) -0.10f else 0.12f
+                        val rad = rng.nextFloat().let { it * it } * 0.20f
+                        val theta = rng.nextFloat() * (2.0 * PI).toFloat()
+                        val phi = acos(2f * rng.nextFloat() - 1f)
+                        x = cx + rad * sin(phi) * cos(theta)
+                        y = cy + rad * cos(phi) * 0.58f
+                        z = cz + rad * sin(phi) * sin(theta)
+                        r = 1.0f; g = 0.86f; b = 0.62f
+                        kind = if (rng.nextFloat() < 0.74f) 1f else 0f
+                        size = 1.5f + rng.nextFloat() * 2.0f
+                    } else {
+                        // Swept twin tidal tails & connecting luminous bridge
+                        val dir = if (i % 2 == 0) 1f else -1f
+                        val t = rng.nextFloat() * 0.92f
+                        x = dir * (-0.18f + t * 1.06f) + (rng.nextFloat() - 0.5f) * 0.14f
+                        z = sin(x * 3.1f + 0.4f) * 0.36f + (rng.nextFloat() - 0.5f) * 0.14f
+                        y = (rng.nextFloat() - 0.5f) * 0.11f
+                        if (rng.nextFloat() < 0.24f) {
+                            r = 0.98f; g = 0.34f; b = 0.66f
+                            kind = 1f
+                            size = 1.7f + rng.nextFloat() * 2.1f
+                        } else {
+                            val blend = t
+                            r = c1[0] * (1f - blend) + c2[0] * blend
+                            g = c1[1] * (1f - blend) + c2[1] * blend
+                            b = c1[2] * (1f - blend) + c2[2] * blend
+                            kind = if (rng.nextFloat() < 0.72f) 1f else 0f
+                            size = 1.3f + rng.nextFloat() * 1.9f
+                        }
+                    }
+                }
                 VisualStyle.NEBULA_PLANETARY -> {
                     val theta = rng.nextFloat() * (2.0 * PI).toFloat()
                     val phi = (rng.nextFloat() - 0.5f) * 1.35f
@@ -368,6 +475,103 @@ object DeepSkyCloudFactory {
                     r = c2[0]; g = c2[1]; b = c2[2]
                     scale = 0.038f + (1f - u) * 0.042f
                     kind = 2f
+                }
+                VisualStyle.GALAXY_LENTICULAR -> {
+                    val u = rng.nextFloat().let { it * it } * 0.72f
+                    val theta = rng.nextFloat() * (2.0 * PI).toFloat()
+                    if (i < instanceCount * 0.32) {
+                        val phi = acos(2f * rng.nextFloat() - 1f)
+                        x = u * 0.45f * sin(phi) * cos(theta)
+                        y = u * 0.45f * cos(phi) * 0.52f
+                        z = u * 0.45f * sin(phi) * sin(theta)
+                        r = c1[0]; g = c1[1]; b = c1[2]
+                        scale = 0.045f + (1f - u) * 0.038f
+                        kind = 2f
+                    } else {
+                        x = u * cos(theta)
+                        y = (rng.nextFloat() - 0.5f) * 0.06f
+                        z = u * sin(theta)
+                        r = c2[0]; g = c2[1]; b = c2[2]
+                        scale = 0.026f + rng.nextFloat() * 0.028f
+                        kind = 0f
+                    }
+                }
+                VisualStyle.GALAXY_RING -> {
+                    if (i < instanceCount * 0.16) {
+                        val rad = rng.nextFloat().let { it * it } * 0.15f
+                        val theta = rng.nextFloat() * (2.0 * PI).toFloat()
+                        val phi = acos(2f * rng.nextFloat() - 1f)
+                        x = rad * sin(phi) * cos(theta)
+                        y = rad * cos(phi) * 0.6f
+                        z = rad * sin(phi) * sin(theta)
+                        r = 1.0f; g = 0.86f; b = 0.58f
+                        scale = 0.048f + rng.nextFloat() * 0.032f
+                        kind = 2f
+                    } else {
+                        val theta = rng.nextFloat() * (2.0 * PI).toFloat()
+                        val ringRad = 0.57f + (rng.nextFloat() - 0.5f) * 0.12f
+                        x = ringRad * cos(theta)
+                        y = (rng.nextFloat() - 0.5f) * 0.04f
+                        z = ringRad * sin(theta)
+                        if (rng.nextFloat() < 0.42f) {
+                            r = 1.0f; g = 0.34f; b = 0.66f
+                            scale = 0.034f + rng.nextFloat() * 0.038f
+                            kind = 1f
+                        } else {
+                            r = c1[0]; g = c1[1]; b = c1[2]
+                            scale = 0.028f + rng.nextFloat() * 0.032f
+                            kind = 0f
+                        }
+                    }
+                }
+                VisualStyle.GALAXY_MERGER -> {
+                    if (i < instanceCount * 0.22) {
+                        val isA = (i % 2 == 0)
+                        val cx = if (isA) -0.22f else 0.24f
+                        val cy = if (isA) 0.04f else -0.04f
+                        val cz = if (isA) -0.10f else 0.12f
+                        val rad = rng.nextFloat().let { it * it } * 0.16f
+                        val theta = rng.nextFloat() * (2.0 * PI).toFloat()
+                        x = cx + rad * cos(theta)
+                        y = cy + (rng.nextFloat() - 0.5f) * 0.08f
+                        z = cz + rad * sin(theta)
+                        r = 1.0f; g = 0.86f; b = 0.62f
+                        scale = 0.052f + rng.nextFloat() * 0.035f
+                        kind = 2f
+                    } else {
+                        val dir = if (i % 2 == 0) 1f else -1f
+                        val t = rng.nextFloat() * 0.88f
+                        x = dir * (-0.15f + t * 0.98f) + (rng.nextFloat() - 0.5f) * 0.12f
+                        z = sin(x * 3.1f + 0.4f) * 0.36f + (rng.nextFloat() - 0.5f) * 0.12f
+                        y = (rng.nextFloat() - 0.5f) * 0.09f
+                        if (rng.nextFloat() < 0.48f) {
+                            r = 1.0f; g = 0.34f; b = 0.66f
+                            scale = 0.038f + rng.nextFloat() * 0.040f
+                            kind = 1f
+                        } else {
+                            r = c1[0]; g = c1[1]; b = c1[2]
+                            scale = 0.030f + rng.nextFloat() * 0.032f
+                            kind = 0f
+                        }
+                    }
+                }
+                VisualStyle.GALAXY_IRREGULAR -> {
+                    val clump = i % 5
+                    val cx = ((clump * 37) % 10 - 5) * 0.10f
+                    val cy = ((clump * 53) % 10 - 5) * 0.05f
+                    val cz = ((clump * 71) % 10 - 5) * 0.10f
+                    x = cx + (rng.nextFloat() - 0.5f) * 0.45f
+                    y = cy + (rng.nextFloat() - 0.5f) * 0.28f
+                    z = cz + (rng.nextFloat() - 0.5f) * 0.45f
+                    if (rng.nextFloat() < 0.38f) {
+                        r = 0.98f; g = 0.36f; b = 0.68f
+                        scale = 0.034f + rng.nextFloat() * 0.038f
+                        kind = 1f
+                    } else {
+                        r = c1[0]; g = c1[1]; b = c1[2]
+                        scale = 0.028f + rng.nextFloat() * 0.034f
+                        kind = 0f
+                    }
                 }
                 VisualStyle.STAR_CLUSTER -> {
                     if (isOpenCluster) {

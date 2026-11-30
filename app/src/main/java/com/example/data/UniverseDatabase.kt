@@ -10,7 +10,7 @@ import androidx.sqlite.db.SupportSQLiteDatabase
 
 @Database(
     entities = [AstronomicalEntity::class, BookmarkEntity::class],
-    version = 2,
+    version = 3,
     exportSchema = false
 )
 abstract class UniverseDatabase : RoomDatabase() {
@@ -27,6 +27,19 @@ abstract class UniverseDatabase : RoomDatabase() {
             }
         }
 
+        private val MIGRATION_2_3 = object : Migration(2, 3) {
+            override fun migrate(db: SupportSQLiteDatabase) {
+                db.execSQL("ALTER TABLE astronomical_objects ADD COLUMN redshift REAL")
+                db.execSQL("ALTER TABLE astronomical_objects ADD COLUMN bvColorIndex REAL")
+                db.execSQL("ALTER TABLE astronomical_objects ADD COLUMN properMotionMasYr REAL")
+                db.execSQL("ALTER TABLE astronomical_objects ADD COLUMN discoveryMethod TEXT")
+                db.execSQL("ALTER TABLE astronomical_objects ADD COLUMN discoveryYear INTEGER")
+                db.execSQL("ALTER TABLE astronomical_objects ADD COLUMN morphology TEXT")
+                db.execSQL("ALTER TABLE astronomical_objects ADD COLUMN uncertaintyNote TEXT")
+                db.execSQL("ALTER TABLE astronomical_objects ADD COLUMN visualizationType TEXT NOT NULL DEFAULT 'OBSERVED_DATA'")
+            }
+        }
+
         fun getInstance(context: Context): UniverseDatabase {
             return INSTANCE ?: synchronized(this) {
                 INSTANCE ?: Room.databaseBuilder(
@@ -34,7 +47,7 @@ abstract class UniverseDatabase : RoomDatabase() {
                     UniverseDatabase::class.java,
                     "astralis_universe.db"
                 )
-                    .addMigrations(MIGRATION_1_2)
+                    .addMigrations(MIGRATION_1_2, MIGRATION_2_3)
                     .fallbackToDestructiveMigration(dropAllTables = true)
                     .build()
                     .also { INSTANCE = it }

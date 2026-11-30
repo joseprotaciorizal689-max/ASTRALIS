@@ -354,13 +354,17 @@ class UniverseRenderer(
             val distKm = camera.coord.distanceKmTo(wCoord)
             // Render stars in Pass 2 only when within ~40,000 AU (~0.63 ly) so they become 3D plasma spheres
             if (obj.type == ObjectType.STAR && distKm > CosmicConstants.KM_PER_AU * 40_000.0) continue
-            // Black holes can be approached closely too
-            if (obj.type == ObjectType.BLACK_HOLE && distKm > obj.radiusKm * 5000.0) continue
+            // Neutron stars / pulsars render 3D magnetosphere when approached within ~5 AU or selected
+            if (obj.type == ObjectType.NEUTRON_STAR && distKm > CosmicConstants.KM_PER_AU * 5.0 && obj.id != selectedObjectId) continue
+            // Black holes & quasars can be approached closely too
+            if ((obj.type == ObjectType.BLACK_HOLE || obj.type == ObjectType.QUASAR) &&
+                distKm > obj.radiusKm * 5000.0 && obj.id != selectedObjectId
+            ) continue
             // Exoplanets / Moons: cull only if extremely tiny far outside parent system
             if ((obj.type == ObjectType.MOON || obj.type == ObjectType.ASTEROID || obj.type == ObjectType.COMET) &&
                 distKm > obj.radiusKm * 45_000.0 && obj.id != selectedObjectId
             ) continue
-            if (obj.type == ObjectType.BLACK_HOLE) hasBlackHoleVisible = true
+            if (obj.type == ObjectType.BLACK_HOLE || obj.type == ObjectType.QUASAR) hasBlackHoleVisible = true
             solidCandidates.add(obj to distKm)
         }
         solidCandidates.sortByDescending { it.second }
@@ -487,7 +491,7 @@ class UniverseRenderer(
                 if (it.lengthSquared() > 1e-6) it.normalized() else Vec3d(0.7, 0.3, 0.6).normalized()
             }
 
-            if (obj.type == ObjectType.BLACK_HOLE) {
+            if (obj.type == ObjectType.BLACK_HOLE || obj.type == ObjectType.QUASAR) {
                 drawBlackHole(obj, camRelX, camRelY, camRelZ, renderRadius, canSampleBg = usingSceneFbo && hasBgSnapshot)
             } else {
                 drawPlanetOrStar(obj, camRelX, camRelY, camRelZ, renderRadius, sunDirVec, distKm, j2000)
@@ -926,6 +930,9 @@ class UniverseRenderer(
                 VisualStyle.NEBULA_EMISSION, VisualStyle.NEBULA_REFLECTION, VisualStyle.NEBULA_DARK -> 4
                 VisualStyle.NEBULA_PLANETARY -> 5
                 VisualStyle.NEBULA_SUPERNOVA -> 6
+                VisualStyle.GALAXY_LENTICULAR -> 7
+                VisualStyle.GALAXY_RING -> 8
+                VisualStyle.GALAXY_MERGER -> 9
                 else -> -1
             }
 
@@ -978,7 +985,7 @@ class UniverseRenderer(
                 GLES30.glUniform1f(volCoverageLoc, screenCoverage)
                 GLES30.glUniform1f(volSeedLoc, (obj.id.hashCode() and 0xFFF).toFloat())
                 GLES30.glUniform1f(volArmsLoc, armCount)
-                GLES30.glUniform1f(volDustRingLoc, if (obj.id == "gal_sombrero") 1f else 0f)
+                GLES30.glUniform1f(volDustRingLoc, if (obj.id == "gal_sombrero" || obj.id == "gal_cen_a") 1f else 0f)
                 GLES30.glUniform1f(volAlphaLoc, volAlpha)
                 GLES30.glUniform3f(volPriLoc, pRgb[0], pRgb[1], pRgb[2])
                 GLES30.glUniform3f(volSecLoc, sRgb[0], sRgb[1], sRgb[2])
@@ -1232,6 +1239,9 @@ class UniverseRenderer(
             VisualStyle.EXO_OCEAN -> 9
             VisualStyle.STAR_PLASMA -> 10
             VisualStyle.EXO_LAVA -> 11
+            VisualStyle.WHITE_DWARF -> 13
+            VisualStyle.PULSAR_MAGNETOSPHERE -> 14
+            VisualStyle.EXO_DESERT -> 15
             else -> 12
         }
 
@@ -1358,12 +1368,25 @@ class UniverseRenderer(
             GLES30.glDepthMask(true)
         }
 
-        // 3. Rayleigh/Mie Atmospheric Scattering Shell Pass
-        if (obj.atmosphereDensity > 0.02f && graphicsSettings.atmosphereQuality > 0) {
+        // 3. Rayleigh/Mie Atmospheric Scattering & Stellar Corona / Magnetosphere Shell Pass
+        val effectiveAtmoDensity = when {
+            obj.type == ObjectType.NEUTRON_STAR || obj.visualStyle == VisualStyle.PULSAR_MAGNETOSPHERE ->
+                max(obj.atmosphereDensity, 0.55f)
+            obj.visualStyle == VisualStyle.WHITE_DWARF ->
+                max(obj.atmosphereDensity, 0.38f)
+            else -> obj.atmosphereDensity
+        }
+        if (effectiveAtmoDensity > 0.02f && graphicsSettings.atmosphereQuality > 0) {
             val atmoScale: Float
             val rimFalloff: Float
             val atmoIntensity: Float
             when {
+                obj.type == ObjectType.NEUTRON_STAR || obj.visualStyle == VisualStyle.PULSAR_MAGNETOSPHERE -> {
+                    atmoScale = 1.18f; rimFalloff = 1.95f; atmoIntensity = 1.35f
+                }
+                obj.visualStyle == VisualStyle.WHITE_DWARF -> {
+                    atmoScale = 1.10f; rimFalloff = 2.40f; atmoIntensity = 1.18f
+                }
                 obj.type == ObjectType.STAR -> {
                     atmoScale = 1.13f; rimFalloff = 2.30f; atmoIntensity = 1.10f
                 }
@@ -1401,7 +1424,7 @@ class UniverseRenderer(
             GLES30.glUniform3f(atmoProg.uniform("uCamRelativePos"), camRelX, camRelY, camRelZ)
             GLES30.glUniform3f(atmoProg.uniform("uSunDir"), sunDir.x.toFloat(), sunDir.y.toFloat(), sunDir.z.toFloat())
             GLES30.glUniform3f(atmoProg.uniform("uAtmoColor"), aRgb[0], aRgb[1], aRgb[2])
-            GLES30.glUniform1f(atmoProg.uniform("uDensity"), obj.atmosphereDensity)
+            GLES30.glUniform1f(atmoProg.uniform("uDensity"), effectiveAtmoDensity)
             GLES30.glUniform1f(atmoProg.uniform("uAltitudeHaze"), altitudeHaze)
             GLES30.glUniform1f(atmoProg.uniform("uRimFalloff"), rimFalloff)
             GLES30.glUniform1f(atmoProg.uniform("uAtmoIntensity"), atmoIntensity)
@@ -1510,12 +1533,14 @@ class UniverseRenderer(
         }
 
         val bhVariant = when {
+            obj.type == ObjectType.QUASAR ||
+                obj.visualStyle == VisualStyle.QUASAR_AGN ||
+                obj.id in setOf("bh_ton618", "bh_phoenix_a", "bh_oj287", "bh_cen_a", "bh_3c273", "bh_cygnus_a") ||
+                obj.subType.contains("Quasar", ignoreCase = true) ||
+                obj.subType.contains("Blazar", ignoreCase = true) -> 3
             obj.id.contains("gaia_bh", ignoreCase = true) ||
                 obj.subType.contains("Quiet", ignoreCase = true) -> 0
             obj.id == "bh_sgra" || obj.id == "bh_m87" -> 2
-            obj.id in setOf("bh_ton618", "bh_phoenix_a", "bh_oj287", "bh_cen_a", "bh_3c273", "bh_cygnus_a") ||
-                obj.subType.contains("Quasar", ignoreCase = true) ||
-                obj.subType.contains("Blazar", ignoreCase = true) -> 3
             else -> 1
         }
         val camDistRs = (sqrt(camRelX * camRelX + camRelY * camRelY + camRelZ * camRelZ) / max(renderRadius, 1e-5f))

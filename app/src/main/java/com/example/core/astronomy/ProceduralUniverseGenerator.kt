@@ -106,7 +106,9 @@ object ProceduralUniverseGenerator {
                                 primaryColorHex = colorHex,
                                 secondaryColorHex = colorHex,
                                 distanceFromEarthLy = posPc.length() * CosmicConstants.LY_PER_PC,
-                                description = "Deterministic procedural star generated for deep-space exploration outside the real catalog."
+                                description = "Deterministic procedural star generated for deep-space exploration outside the real catalog.",
+                                uncertaintyNote = "Procedurally extrapolated star generated beyond cataloged stellar neighborhoods.",
+                                visualizationType = VisualizationType.PROCEDURAL_SIMULATION
                             )
                         )
                     }
@@ -206,7 +208,9 @@ object ProceduralUniverseGenerator {
                     },
                     secondaryColorHex = 0xFF334155,
                     distanceFromEarthLy = star.distanceFromEarthLy,
-                    description = "Procedural world generated from deterministic stellar luminosity and orbital mechanics."
+                    description = "Procedural world generated from deterministic stellar luminosity and orbital mechanics.",
+                    uncertaintyNote = "Procedurally simulated planetary system (not an observed exoplanet detection).",
+                    visualizationType = VisualizationType.PROCEDURAL_SIMULATION
                 )
             )
             semiMajorAu *= (1.55 + rand01(ps + 12) * 0.55)
@@ -255,7 +259,9 @@ object ProceduralUniverseGenerator {
                     raDeg = ra,
                     decDeg = dec,
                     distanceFromEarthLy = distLy,
-                    description = "Procedural galaxy extending cosmic-web exploration beyond mapped deep-sky catalogs."
+                    description = "Procedural galaxy extending cosmic-web exploration beyond mapped deep-sky catalogs.",
+                    uncertaintyNote = "Procedurally generated cosmic-web galaxy node; coordinates and morphology are synthetic.",
+                    visualizationType = VisualizationType.PROCEDURAL_SIMULATION
                 )
             )
         }

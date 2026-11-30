@@ -7,6 +7,7 @@ import com.example.core.astronomy.AstronomicalObject
 import com.example.core.astronomy.DataQuality
 import com.example.core.astronomy.ObjectType
 import com.example.core.astronomy.VisualStyle
+import com.example.core.astronomy.VisualizationType
 import com.example.core.math.CosmicCoord
 import com.example.core.math.Vec3d
 
@@ -70,7 +71,15 @@ data class AstronomicalEntity(
     val raDeg: Double,
     val decDeg: Double,
     val distanceFromEarthLy: Double,
-    val description: String
+    val description: String,
+    val redshift: Double? = null,
+    val bvColorIndex: Double? = null,
+    val properMotionMasYr: Double? = null,
+    val discoveryMethod: String? = null,
+    val discoveryYear: Int? = null,
+    val morphology: String? = null,
+    val uncertaintyNote: String? = null,
+    val visualizationType: String = VisualizationType.OBSERVED_DATA.name
 ) {
     fun toDomain(): AstronomicalObject = AstronomicalObject(
         id = id,
@@ -120,7 +129,16 @@ data class AstronomicalEntity(
         raDeg = raDeg,
         decDeg = decDeg,
         distanceFromEarthLy = distanceFromEarthLy,
-        description = description
+        description = description,
+        redshift = redshift,
+        bvColorIndex = bvColorIndex,
+        properMotionMasYr = properMotionMasYr,
+        discoveryMethod = discoveryMethod,
+        discoveryYear = discoveryYear,
+        morphology = morphology,
+        uncertaintyNote = uncertaintyNote,
+        visualizationType = runCatching { VisualizationType.valueOf(visualizationType) }
+            .getOrDefault(VisualizationType.OBSERVED_DATA)
     )
 
     companion object {
@@ -174,7 +192,15 @@ data class AstronomicalEntity(
             raDeg = obj.raDeg,
             decDeg = obj.decDeg,
             distanceFromEarthLy = obj.distanceFromEarthLy,
-            description = obj.description
+            description = obj.description,
+            redshift = obj.redshift,
+            bvColorIndex = obj.bvColorIndex,
+            properMotionMasYr = obj.properMotionMasYr,
+            discoveryMethod = obj.discoveryMethod,
+            discoveryYear = obj.discoveryYear,
+            morphology = obj.morphology,
+            uncertaintyNote = obj.uncertaintyNote,
+            visualizationType = obj.visualizationType.name
         )
     }
 }

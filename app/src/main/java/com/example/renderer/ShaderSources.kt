@@ -262,6 +262,10 @@ object ShaderSources {
             } else if (uStyle == 3) {
                 float rift = 1.0 - smoothstep(0.0, 0.08, abs(snoise(p * 4.5 + sOff)));
                 return fbm2(p * 3.8 + sOff) * 0.65 - rift * 0.22 + texGrain;
+            } else if (uStyle == 15) {
+                float duneField = abs(sin(p.x * 16.0 + fbm2(p * 4.5 + sOff) * 4.0));
+                float rift = 1.0 - smoothstep(0.0, 0.09, abs(snoise(p * 5.2 + sOff)));
+                return duneField * 0.34 - rift * 0.24 + fbm2(p * 3.6 + sOff) * 0.28 + texGrain;
             } else {
                 return fbm2(p * 4.0 + sOff) + texGrain;
             }
@@ -311,6 +315,46 @@ object ShaderSources {
                 coreCol *= (1.0 - spot * 0.45);
                 coreCol = mix(uSecondaryColor * 0.90, coreCol * 1.62, limb);
                 fragColor = vec4(coreCol, 1.0);
+                return;
+            }
+
+            // Style 13: White Dwarf (ultra-hot electron-degenerate photosphere with fine micro-convection)
+            if (uStyle == 13) {
+                float microGran = (effectiveLod >= 2)
+                    ? fbm3(p * 11.5 + vec3(uTime * 0.04, -uTime * 0.03, uTime * 0.02))
+                    : fbm2(p * 11.5 + vec3(uTime * 0.04, -uTime * 0.03, uTime * 0.02));
+                float magPatch = smoothstep(0.38, 0.68, snoise(p * 4.2 + seedOffset * 0.1 + vec3(uTime * 0.01)));
+                float ndotv = max(dot(N, V), 0.0001);
+                float limb = pow(ndotv, 0.32);
+                float fresnelRim = pow(1.0 - ndotv, 3.0) * 0.48;
+                vec3 wdCore = mix(uSecondaryColor, uPrimaryColor, clamp(0.62 + microGran * 0.45, 0.0, 1.0));
+                wdCore = mix(wdCore, vec3(0.90, 0.97, 1.0), 0.35 + magPatch * 0.18);
+                wdCore *= (1.0 - magPatch * 0.16);
+                vec3 hdrCol = mix(uSecondaryColor * 1.15, wdCore * 1.85, limb) + uAtmoColor * fresnelRim * 1.35;
+                fragColor = vec4(hdrCol, 1.0);
+                return;
+            }
+
+            // Style 14: Pulsar / Magnetar (rapidly spinning oblique magnetic dipole, glowing polar caps & synchrotron beams)
+            if (uStyle == 14) {
+                float rotAngle = uTime * 3.8 + uSeed * 0.13;
+                vec3 magAxis = normalize(vec3(sin(rotAngle) * 0.64, 0.76, cos(rotAngle) * 0.64));
+                float poleAlign = abs(dot(p, magAxis));
+                float polarCap = pow(poleAlign, 10.0);
+                float fluxLines = pow(max(0.0, 1.0 - abs(sin(dot(p, magAxis) * 14.0 + snoise(p * 5.2 + seedOffset * 0.05) * 1.35))), 5.0);
+                float crustGran = fbm2(p * 12.0 + seedOffset * 0.04);
+                float ndotv = max(dot(N, V), 0.0001);
+                float fresnelRim = pow(1.0 - ndotv, 2.4);
+
+                vec3 crustCol = mix(uSecondaryColor * 0.65, uPrimaryColor, clamp(0.45 + crustGran * 0.5, 0.0, 1.0));
+                vec3 capGlow = mix(uAtmoColor, vec3(0.88, 0.97, 1.0), 0.65) * polarCap * 3.4;
+                vec3 fluxGlow = uAtmoColor * fluxLines * 0.72 * (1.0 - polarCap * 0.5);
+                // Synchrotron emission cone peaking when magnetic axis sweeps near view vector
+                float beamSweep = pow(abs(dot(normalize(V), magAxis)), 6.0);
+                vec3 beamGlow = mix(uAtmoColor, vec3(0.75, 0.92, 1.0), 0.5) * (0.45 + beamSweep * 2.1) * fresnelRim;
+
+                vec3 pulsarHdr = crustCol * (0.85 + 0.55 * pow(ndotv, 0.4)) + capGlow + fluxGlow + beamGlow;
+                fragColor = vec4(pulsarHdr, 1.0);
                 return;
             }
 
@@ -723,6 +767,17 @@ object ShaderSources {
                     float lavaT = smoothstep(-0.2, 0.4, h);
                     albedo = (uHasTexAssets > 0.5) ? sampleBiomeLut(lavaT * 0.55, 9.0) : mix(vec3(0.11, 0.09, 0.09), uSecondaryColor, lavaT);
                     nightEmissive = vec3(1.15, 0.38, 0.05) * fissure * 2.05;
+                } else if (uStyle == 15) {
+                    float duneField = abs(sin(p.x * 16.0 + fbm2(p * 4.5 + seedOffset) * 4.0));
+                    float canyonRift = 1.0 - smoothstep(0.0, 0.09, abs(snoise(p * 5.2 + seedOffset)));
+                    float basinT = smoothstep(-0.28, 0.42, h + (texDetail.r - 0.5) * 0.14);
+                    vec3 duneCol = mix(uSecondaryColor, uPrimaryColor, clamp(basinT * 0.72 + duneField * 0.35, 0.0, 1.0));
+                    vec3 desertLut = (uHasTexAssets > 0.5) ? sampleBiomeLut(basinT, 3.0) : duneCol;
+                    albedo = mix(duneCol, desertLut, 0.30) * (1.0 - canyonRift * 0.34);
+                    albedo *= (1.0 + (closeDetail.r - 0.5) * 0.18 * closeFactor);
+                    if (effectiveLod >= 2 && uCamDistRatio < 8.5) {
+                        bumpNdotl = dot(computeFastBumpNormal(p, p, N, seedOffset, 1.0, 0.052, effectiveLod), L);
+                    }
                 } else {
                     albedo = mix(uSecondaryColor, uPrimaryColor, smoothstep(-0.3, 0.4, h + (texDetail.r - 0.5) * 0.15));
                     if (effectiveLod >= 2 && uCamDistRatio < 8.5) {
@@ -1661,6 +1716,64 @@ object ShaderSources {
                     }
                     emitDens = shell * (0.25 + fil * 1.90) * (1.0 - smoothstep(0.75, 0.98, r));
                     emitCol = mix(uSecondaryColor, uPrimaryColor, fil);
+                } else if (uDeepStyle == 7) {
+                    // Style 7: Lenticular (S0) Galaxy - prominent warm bulge + smooth dust-poor stellar disk
+                    if (abs(p.y) > 0.34 && r2 > 0.16) continue;
+                    float rCyl = length(p.xz);
+                    float rBulge = length(vec3(p.x, p.y * 1.75, p.z));
+                    float bulge = exp(-rBulge * 6.8) * 1.55;
+                    float diskThick = mix(0.068, 0.032, smoothstep(0.1, 0.85, rCyl));
+                    float diskEnv = exp(-abs(p.y) / diskThick) * exp(-rCyl * 2.15) * (1.0 - smoothstep(0.70, 0.97, rCyl));
+                    float subtleShell = 0.88 + 0.12 * cos(rCyl * 22.0);
+                    if (uHasDeepTex > 0.5) {
+                        vec4 eTex = texture(uGalEllTex, clamp(p.xz * 0.5 + 0.5, vec2(0.01), vec2(0.99)));
+                        diskEnv = mix(diskEnv, diskEnv * (0.75 + eTex.r * 0.6), 0.35);
+                    }
+                    emitDens = (bulge + diskEnv * 0.85 * subtleShell) * 1.45;
+                    emitCol = mix(uSecondaryColor, uPrimaryColor, clamp(bulge * 0.95, 0.0, 1.0));
+                    if (uHasDustRing > 0.5) {
+                        float warpY = sin(p.x * 3.8 + p.z * 2.4) * 0.025;
+                        float ringBand = exp(-pow((rCyl - 0.42) * 4.5, 2.0)) * exp(-abs(p.y - warpY) / 0.024);
+                        dustDens = ringBand * (0.65 + 0.35 * snoise(p * 8.5 + sOff)) * 6.2;
+                    }
+                } else if (uDeepStyle == 8) {
+                    // Style 8: Ring Galaxy (Hoag's Object / Cartwheel) - isolated yellow core + luminous blue/H-II outer ring + spokes
+                    if (abs(p.y) > 0.28 && r2 > 0.14) continue;
+                    float rCyl = length(p.xz);
+                    float rBulge = length(vec3(p.x, p.y * 1.6, p.z));
+                    float bulge = exp(-rBulge * 7.6) * 1.52;
+                    float ringProfile = exp(-pow((rCyl - 0.62) * 8.6, 2.0)) * exp(-abs(p.y) / 0.030);
+                    float phi = atan(p.z, p.x);
+                    float spokes = pow(max(0.5 + 0.5 * cos(phi * 7.0 + snoise(p * 3.4 + sOff) * 1.1), 1e-4), 3.0)
+                        * smoothstep(0.18, 0.34, rCyl) * (1.0 - smoothstep(0.56, 0.66, rCyl)) * exp(-abs(p.y) / 0.026);
+                    float clump = useMultiOctave ? (0.60 + 0.40 * fbm2(p * 6.5 + sOff)) : (0.60 + 0.40 * snoise(p * 6.5 + sOff));
+                    float h2Knots = smoothstep(0.65, 0.92, ringProfile * clump);
+                    dustDens = ringProfile * smoothstep(0.20, 0.55, snoise(p * 8.0 - sOff)) * 3.2;
+                    emitDens = (bulge + ringProfile * clump * 1.75 + spokes * 0.42) * 1.50;
+                    vec3 coreGold = mix(vec3(1.0, 0.84, 0.55), uSecondaryColor, 0.35);
+                    vec3 ringBlue = mix(vec3(0.45, 0.72, 1.0), uPrimaryColor, 0.55);
+                    vec3 h2Tint = vec3(1.0, 0.34, 0.66);
+                    emitCol = mix(ringBlue, coreGold, clamp(bulge * 1.25, 0.0, 1.0));
+                    emitCol = mix(emitCol, h2Tint, clamp(h2Knots * 0.82, 0.0, 0.82));
+                } else if (uDeepStyle == 9) {
+                    // Style 9: Interacting / Merging Galaxies (Antennae / Mice) - dual cores + tidal bridge + curved tidal tails
+                    vec3 cA = vec3(-0.22, 0.04, -0.10);
+                    vec3 cB = vec3(0.24, -0.04, 0.12);
+                    float coreA = exp(-length(p - cA) * 7.4) * 1.48;
+                    float coreB = exp(-length(p - cB) * 7.8) * 1.42;
+                    float bridgeDist = length(vec3(p.x * 0.65, p.y * 2.2, (p.z - p.x * 0.46) * 2.5));
+                    float bridge = exp(-bridgeDist * 6.5) * 0.95;
+                    float tailCurve = abs(p.z - sin(p.x * 3.1 + 0.4) * 0.36);
+                    float tailEnv = exp(-tailCurve * 7.2) * exp(-abs(p.y) / 0.065) * smoothstep(0.15, 0.45, length(p.xz)) * (1.0 - smoothstep(0.75, 0.98, length(p)));
+                    float clump = useMultiOctave ? (0.55 + 0.45 * fbm2(p * 5.2 + sOff)) : (0.55 + 0.45 * snoise(p * 5.2 + sOff));
+                    float h2Knots = smoothstep(0.62, 0.88, (bridge + tailEnv) * clump);
+                    dustDens = (bridge + tailEnv) * smoothstep(0.18, 0.58, snoise(p * 7.2 + sOff)) * 3.8;
+                    emitDens = (coreA + coreB + (bridge + tailEnv * 1.35) * clump) * 1.48;
+                    vec3 coreWarm = vec3(1.0, 0.85, 0.62);
+                    vec3 tailBlue = mix(uPrimaryColor, uSecondaryColor, 0.35);
+                    vec3 h2Tint = vec3(1.0, 0.34, 0.66);
+                    emitCol = mix(tailBlue, coreWarm, clamp((coreA + coreB) * 0.95, 0.0, 1.0));
+                    emitCol = mix(emitCol, h2Tint, clamp(h2Knots * 0.85, 0.0, 0.85));
                 } else {
                     float r = sqrt(r2);
                     float env = 1.0 - smoothstep(0.42, 0.98, r);

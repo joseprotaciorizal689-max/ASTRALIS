@@ -12,6 +12,7 @@ enum class ObjectType(val displayName: String) {
     EXOPLANET("Exoplanet"),
     BLACK_HOLE("Black Hole"),
     NEUTRON_STAR("Neutron Star"),
+    QUASAR("Quasar / AGN"),
     NEBULA("Nebula"),
     STAR_CLUSTER("Star Cluster"),
     GALAXY("Galaxy"),
@@ -25,6 +26,13 @@ enum class DataQuality(val label: String) {
     PROCEDURAL("Procedural Extrapolation")
 }
 
+enum class VisualizationType(val label: String, val shortLabel: String) {
+    OBSERVED_DATA("Observationally Grounded", "Observed"),
+    MODEL_BASED("Model-Based Visualization", "Model-Based"),
+    SIMPLIFIED_VISUALIZATION("Simplified Scientific Visualization", "Simplified"),
+    PROCEDURAL_SIMULATION("Procedural Simulation", "Procedural")
+}
+
 enum class VisualStyle {
     EARTH,
     MERCURY_ROCKY,
@@ -36,11 +44,16 @@ enum class VisualStyle {
     NEPTUNE_STORM,
     MOON_CRATERED,
     ICE_DWARF,
+    ASTEROID_IRREGULAR,
+    COMET_ACTIVE,
     EXO_OCEAN,
     EXO_LAVA,
     EXO_DESERT,
     STAR_PLASMA,
+    WHITE_DWARF,
+    PULSAR_MAGNETOSPHERE,
     BLACK_HOLE,
+    QUASAR_AGN,
     NEBULA_EMISSION,
     NEBULA_REFLECTION,
     NEBULA_PLANETARY,
@@ -49,7 +62,10 @@ enum class VisualStyle {
     GALAXY_SPIRAL,
     GALAXY_BARRED,
     GALAXY_ELLIPTICAL,
+    GALAXY_LENTICULAR,
     GALAXY_IRREGULAR,
+    GALAXY_RING,
+    GALAXY_MERGER,
     STAR_CLUSTER,
     COSMIC_FILAMENT,
     COSMIC_VOID
@@ -104,7 +120,15 @@ data class AstronomicalObject(
     val raDeg: Double = 0.0,
     val decDeg: Double = 0.0,
     val distanceFromEarthLy: Double = 0.0,
-    val description: String = ""
+    val description: String = "",
+    val redshift: Double? = null,
+    val bvColorIndex: Double? = null,
+    val properMotionMasYr: Double? = null,
+    val discoveryMethod: String? = null,
+    val discoveryYear: Int? = null,
+    val morphology: String? = null,
+    val uncertaintyNote: String? = null,
+    val visualizationType: VisualizationType = VisualizationType.OBSERVED_DATA
 ) {
     val hasKeplerOrbit: Boolean
         get() = parentId != null && semiMajorAxisKm != null && orbitalPeriodDays != null && orbitalPeriodDays > 0.0

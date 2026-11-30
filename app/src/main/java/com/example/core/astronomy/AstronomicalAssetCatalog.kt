@@ -42,6 +42,9 @@ object AstronomicalAssetCatalog {
     private fun JSONObject.optNullableDouble(key: String): Double? =
         if (!has(key) || isNull(key)) null else optDouble(key).takeIf { !it.isNaN() && !it.isInfinite() }
 
+    private fun JSONObject.optNullableInt(key: String): Int? =
+        if (!has(key) || isNull(key)) null else optInt(key)
+
     private fun JSONObject.optNullableString(key: String): String? =
         if (!has(key) || isNull(key)) null else optString(key).takeIf { it.isNotBlank() }
 
@@ -93,6 +96,20 @@ object AstronomicalAssetCatalog {
             ?: j.optNullableDouble("massEarth")?.times(5.9722e24)
             ?: j.optNullableDouble("massJupiter")?.times(1.8982e27)
 
+        val isProcedural = j.optBoolean("isProcedural", false)
+        val defaultVisType = when {
+            isProcedural -> VisualizationType.PROCEDURAL_SIMULATION
+            type == ObjectType.EXOPLANET ||
+                type == ObjectType.BLACK_HOLE ||
+                type == ObjectType.QUASAR ||
+                type == ObjectType.NEUTRON_STAR -> VisualizationType.MODEL_BASED
+            type == ObjectType.GALAXY_CLUSTER ||
+                type == ObjectType.COSMIC_STRUCTURE -> VisualizationType.SIMPLIFIED_VISUALIZATION
+            else -> VisualizationType.OBSERVED_DATA
+        }
+        val visStr = j.optNullableString("visualizationType")
+        val visualizationType = visStr?.let { runCatching { VisualizationType.valueOf(it) }.getOrNull() } ?: defaultVisType
+
         return AstronomicalObject(
             id = id,
             name = name,
@@ -130,7 +147,7 @@ object AstronomicalAssetCatalog {
             discoveryInfo = j.optString("discoveryInfo", "Cataloged"),
             dataSource = j.optString("dataSource", "SIMBAD / NASA"),
             dataQuality = dataQuality,
-            isProcedural = j.optBoolean("isProcedural", false),
+            isProcedural = isProcedural,
             proceduralSeed = j.optLong("proceduralSeed", id.hashCode().toLong()),
             visualStyle = visualStyle,
             primaryColorHex = parseColorHex(j, "primaryColorHex", 0xFF60A5FA),
@@ -138,7 +155,15 @@ object AstronomicalAssetCatalog {
             raDeg = raDeg,
             decDeg = decDeg,
             distanceFromEarthLy = distLy,
-            description = j.optString("description", "")
+            description = j.optString("description", ""),
+            redshift = j.optNullableDouble("redshift"),
+            bvColorIndex = j.optNullableDouble("bvColorIndex"),
+            properMotionMasYr = j.optNullableDouble("properMotionMasYr"),
+            discoveryMethod = j.optNullableString("discoveryMethod"),
+            discoveryYear = j.optNullableInt("discoveryYear"),
+            morphology = j.optNullableString("morphology"),
+            uncertaintyNote = j.optNullableString("uncertaintyNote"),
+            visualizationType = visualizationType
         )
     }
 }

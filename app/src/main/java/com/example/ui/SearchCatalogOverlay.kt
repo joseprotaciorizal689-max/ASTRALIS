@@ -163,7 +163,10 @@ fun SearchCatalogOverlay(
                     ObjectType.EXOPLANET to "Exoplanets",
                     ObjectType.STAR to "Stars",
                     ObjectType.BLACK_HOLE to "Black Holes",
+                    ObjectType.QUASAR to "Quasars",
+                    ObjectType.NEUTRON_STAR to "Pulsars",
                     ObjectType.NEBULA to "Nebulae",
+                    ObjectType.STAR_CLUSTER to "Clusters",
                     ObjectType.GALAXY to "Galaxies",
                     ObjectType.COSMIC_STRUCTURE to "Cosmic Web"
                 )

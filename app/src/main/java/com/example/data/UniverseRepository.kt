@@ -34,11 +34,23 @@ class UniverseRepository(
 
     val bookmarks: Flow<List<BookmarkEntity>> = bookmarkDao.observeBookmarks()
 
+    companion object {
+        private const val PREFS_CATALOG_META = "astralis_catalog_meta"
+        private const val KEY_CATALOG_REVISION = "catalog_revision"
+        private const val CURRENT_CATALOG_REVISION = 4
+    }
+
     suspend fun ensureSeeded() = withContext(Dispatchers.IO) {
         val existingCount = astroDao.count()
         val entities = baseCatalog.map { AstronomicalEntity.fromDomain(it) }
-        if (existingCount < entities.size) {
+        val prefs = context?.getSharedPreferences(PREFS_CATALOG_META, Context.MODE_PRIVATE)
+        val seededRevision = prefs?.getInt(KEY_CATALOG_REVISION, 0) ?: 0
+        if (existingCount < entities.size || (context != null && seededRevision < CURRENT_CATALOG_REVISION)) {
+            if (context != null && seededRevision < CURRENT_CATALOG_REVISION) {
+                astroDao.deleteAll()
+            }
             astroDao.insertAll(entities)
+            prefs?.edit()?.putInt(KEY_CATALOG_REVISION, CURRENT_CATALOG_REVISION)?.apply()
         }
     }
 
@@ -65,7 +77,10 @@ class UniverseRepository(
                     dynamicProceduralCache.values.filter { obj ->
                         (category == null || obj.type == category) &&
                             (obj.name.contains(trimmed, ignoreCase = true) ||
-                                obj.catalogId.contains(trimmed, ignoreCase = true))
+                                obj.catalogId.contains(trimmed, ignoreCase = true) ||
+                                obj.alternateNames.contains(trimmed, ignoreCase = true) ||
+                                obj.subType.contains(trimmed, ignoreCase = true) ||
+                                (obj.morphology?.contains(trimmed, ignoreCase = true) == true))
                     }.take(15)
                 }
             } else emptyList()

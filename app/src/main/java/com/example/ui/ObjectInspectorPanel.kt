@@ -236,7 +236,8 @@ fun ObjectInspectorPanel(
             )
             if (obj.type == ObjectType.PLANET || obj.type == ObjectType.DWARF_PLANET ||
                 obj.type == ObjectType.MOON || obj.type == ObjectType.EXOPLANET ||
-                obj.type == ObjectType.STAR || obj.type == ObjectType.BLACK_HOLE
+                obj.type == ObjectType.STAR || obj.type == ObjectType.BLACK_HOLE ||
+                obj.type == ObjectType.QUASAR || obj.type == ObjectType.NEUTRON_STAR
             ) {
                 DataRow("Mass", CosmicFormatter.formatMassKg(obj.massKg))
             }
@@ -266,6 +267,12 @@ fun ObjectInspectorPanel(
                 DataRow("Coordinates", String.format(Locale.US, "RA %.2f° · Dec %.2f°", obj.raDeg, obj.decDeg))
             } else {
                 DataRow("Structure / Surface", obj.surfaceDesc)
+                obj.luminositySolar?.let {
+                    DataRow("Luminosity", String.format(Locale.US, "%.3g L☉", it))
+                }
+                obj.redshift?.let {
+                    DataRow("Redshift (z)", String.format(Locale.US, "%.4f", it))
+                }
                 DataRow("Coordinates", String.format(Locale.US, "RA %.2f° · Dec %.2f°", obj.raDeg, obj.decDeg))
                 if (obj.distanceFromEarthLy > 0.0) {
                     DataRow("Dist from Earth", CosmicFormatter.formatLightYears(obj.distanceFromEarthLy))
