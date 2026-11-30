@@ -46,6 +46,7 @@ import androidx.compose.ui.unit.dp
 import com.example.core.astronomy.AstronomicalObject
 import com.example.core.astronomy.DataQuality
 import com.example.core.astronomy.ObjectType
+import com.example.core.astronomy.VisualizationType
 import com.example.core.math.CosmicConstants
 import com.example.core.math.CosmicFormatter
 import com.example.ui.theme.AmberStar
@@ -125,32 +126,69 @@ fun ObjectInspectorPanel(
                 }
             }
 
-            // Data provenance / scientific integrity badge
+            // Data provenance / scientific integrity badge + visualization mode
             val qualityColor = when (obj.dataQuality) {
                 DataQuality.CONFIRMED -> EmeraldConfirmed
                 DataQuality.ESTIMATED -> AmberStar
                 DataQuality.PROCEDURAL -> VioletNebula
             }
-            Row(
+            val vizColor = when (obj.visualizationType) {
+                VisualizationType.OBSERVED_DATA -> EmeraldConfirmed
+                VisualizationType.MODEL_BASED -> CyanTelemetry
+                VisualizationType.SIMPLIFIED_VISUALIZATION -> AmberStar
+                VisualizationType.PROCEDURAL_SIMULATION -> VioletNebula
+            }
+            Column(
                 modifier = Modifier
                     .fillMaxWidth()
-                    .background(qualityColor.copy(alpha = 0.12f), RoundedCornerShape(4.dp))
+                    .background(qualityColor.copy(alpha = 0.10f), RoundedCornerShape(4.dp))
                     .border(0.5.dp, qualityColor.copy(alpha = 0.4f), RoundedCornerShape(4.dp))
-                    .padding(horizontal = 8.dp, vertical = 5.dp),
-                horizontalArrangement = Arrangement.SpaceBetween,
-                verticalAlignment = Alignment.CenterVertically
+                    .padding(horizontal = 8.dp, vertical = 6.dp),
+                verticalArrangement = Arrangement.spacedBy(4.dp)
             ) {
-                Text(
-                    text = obj.dataQuality.label.uppercase(Locale.US),
-                    style = MaterialTheme.typography.labelSmall,
-                    color = qualityColor,
-                    fontWeight = FontWeight.Bold
-                )
-                Text(
-                    text = obj.dataSource,
-                    style = MaterialTheme.typography.labelSmall,
-                    color = TextSecondary
-                )
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    horizontalArrangement = Arrangement.SpaceBetween,
+                    verticalAlignment = Alignment.CenterVertically
+                ) {
+                    Text(
+                        text = obj.dataQuality.label.uppercase(Locale.US),
+                        style = MaterialTheme.typography.labelSmall,
+                        color = qualityColor,
+                        fontWeight = FontWeight.Bold
+                    )
+                    Text(
+                        text = obj.dataSource,
+                        style = MaterialTheme.typography.labelSmall,
+                        color = TextSecondary,
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis
+                    )
+                }
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    horizontalArrangement = Arrangement.SpaceBetween,
+                    verticalAlignment = Alignment.CenterVertically
+                ) {
+                    Text(
+                        text = "VISUALIZATION",
+                        style = MaterialTheme.typography.labelSmall,
+                        color = TextMuted
+                    )
+                    Text(
+                        text = obj.visualizationType.label,
+                        style = MaterialTheme.typography.labelSmall,
+                        color = vizColor,
+                        fontWeight = FontWeight.SemiBold
+                    )
+                }
+                obj.uncertaintyNote?.let { note ->
+                    Text(
+                        text = note,
+                        style = MaterialTheme.typography.bodySmall,
+                        color = TextSecondary
+                    )
+                }
             }
 
             if (obj.description.isNotBlank()) {
@@ -278,7 +316,18 @@ fun ObjectInspectorPanel(
                     DataRow("Dist from Earth", CosmicFormatter.formatLightYears(obj.distanceFromEarthLy))
                 }
             }
-            DataRow("Discovery", obj.discoveryInfo)
+            obj.morphology?.let { morph ->
+                DataRow("Morphology", morph)
+            }
+            val discoveryLabel = buildString {
+                append(obj.discoveryInfo)
+                obj.discoveryMethod?.let { m ->
+                    if (!obj.discoveryInfo.contains(m, ignoreCase = true)) {
+                        append(" · ").append(m)
+                    }
+                }
+            }
+            DataRow("Discovery", discoveryLabel)
 
             // Children (Moons / Orbiting Exoplanets)
             if (children.isNotEmpty()) {

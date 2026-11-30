@@ -372,28 +372,113 @@ object DeepSkyCloudFactory {
                         size = if (kind > 0.5f) 1.3f + (1f - rad) * 2.1f else 3.0f
                     }
                 }
-                else -> {
-                    // Cosmic Filament / Void shell
-                    val branch = i % 6
-                    val t = rng.nextFloat()
-                    val dirX = cos(branch * 1.05f)
-                    val dirY = sin(branch * 1.7f) * 0.6f
-                    val dirZ = sin(branch * 1.05f)
-                    val scatter = 0.16f
-                    x = dirX * t + (rng.nextFloat() - 0.5f) * scatter
-                    y = dirY * t + (rng.nextFloat() - 0.5f) * scatter
-                    z = dirZ * t + (rng.nextFloat() - 0.5f) * scatter
-                    if (style == VisualStyle.COSMIC_VOID) {
-                        val n = sqrt(x * x + y * y + z * z).coerceAtLeast(0.1f)
-                        x = (x / n) * (0.85f + rng.nextFloat() * 0.15f)
-                        y = (y / n) * (0.85f + rng.nextFloat() * 0.15f)
-                        z = (z / n) * (0.85f + rng.nextFloat() * 0.15f)
+                VisualStyle.COSMIC_FILAMENT -> {
+                    // Hierarchical Cosmic Web: curved attractor bridges + rich NFW galaxy cluster halos (no 6-spoke radial symmetry)
+                    val nodeCount = 12
+                    val nodeX = FloatArray(nodeCount)
+                    val nodeY = FloatArray(nodeCount)
+                    val nodeZ = FloatArray(nodeCount)
+                    val nodeRng = Random(seed xor 0x3C6EF372L)
+                    for (n in 0 until nodeCount) {
+                        val theta = nodeRng.nextFloat() * (2.0 * PI).toFloat()
+                        val phi = acos(2f * nodeRng.nextFloat() - 1f)
+                        val rNode = if (n == 0) 0.08f else 0.24f + nodeRng.nextFloat().pow(0.75f) * 0.66f
+                        nodeX[n] = rNode * sin(phi) * cos(theta)
+                        nodeY[n] = rNode * cos(phi) * 0.58f
+                        nodeZ[n] = rNode * sin(phi) * sin(theta)
                     }
-                    r = c1[0] * (1f - t) + c2[0] * t
-                    g = c1[1] * (1f - t) + c2[1] * t
-                    b = c1[2] * (1f - t) + c2[2] * t
-                    kind = 2f
-                    size = 2.8f + rng.nextFloat() * 2.6f
+
+                    val roll = rng.nextFloat()
+                    if (roll < 0.24f) {
+                        // Virialized galaxy cluster node (elliptical/spiral members around attractor hubs)
+                        val nIdx = if (rng.nextFloat() < 0.35f) 0 else (1 + (i % (nodeCount - 1)))
+                        val localR = rng.nextFloat().let { it * it } * 0.14f
+                        val theta = rng.nextFloat() * (2.0 * PI).toFloat()
+                        val phi = acos(2f * rng.nextFloat() - 1f)
+                        x = nodeX[nIdx] + localR * sin(phi) * cos(theta)
+                        y = nodeY[nIdx] + localR * cos(phi) * 0.78f
+                        z = nodeZ[nIdx] + localR * sin(phi) * sin(theta)
+                        val warmCore = 1f - (localR / 0.14f)
+                        r = c2[0] * warmCore + c1[0] * (1f - warmCore)
+                        g = c2[1] * warmCore + c1[1] * (1f - warmCore)
+                        b = c2[2] * warmCore + c1[2] * (1f - warmCore)
+                        kind = if (rng.nextFloat() < 0.72f) 1f else 2f
+                        size = if (kind < 1.5f) 1.35f + warmCore * 1.9f else 3.2f + rng.nextFloat() * 2.2f
+                    } else {
+                        // Curved spline cosmic-web filament bridge connecting neighboring nodes
+                        val nA = i % nodeCount
+                        val nB = (nA + 1 + (i % 3)) % nodeCount
+                        val t = rng.nextFloat()
+                        val midOffX = sin((nA + 1) * 2.1f + (seed and 0xFF).toFloat()) * 0.14f
+                        val midOffY = cos((nB + 1) * 1.7f) * 0.10f
+                        val midOffZ = sin((nA + nB + 2) * 1.5f) * 0.14f
+                        val arch = 4f * t * (1f - t)
+                        val crossSpread = (0.025f + 0.045f * arch) * (rng.nextFloat() - 0.5f) * 2f
+                        x = nodeX[nA] * (1f - t) + nodeX[nB] * t + midOffX * arch + crossSpread
+                        y = nodeY[nA] * (1f - t) + nodeY[nB] * t + midOffY * arch + (rng.nextFloat() - 0.5f) * 0.06f
+                        z = nodeZ[nA] * (1f - t) + nodeZ[nB] * t + midOffZ * arch + (rng.nextFloat() - 0.5f) * 0.06f
+                        val nodeGlow = 1f - arch
+                        r = c1[0] * (0.4f + 0.6f * arch) + c2[0] * (0.6f * nodeGlow)
+                        g = c1[1] * (0.4f + 0.6f * arch) + c2[1] * (0.6f * nodeGlow)
+                        b = c1[2] * (0.4f + 0.6f * arch) + c2[2] * (0.6f * nodeGlow)
+                        kind = if (rng.nextFloat() < 0.58f) 1f else 2f
+                        size = if (kind < 1.5f) 1.15f + rng.nextFloat() * 1.5f else 2.4f + rng.nextFloat() * 2.0f
+                    }
+                }
+                VisualStyle.COSMIC_VOID -> {
+                    // Cosmic Underdensity: sparse void interior surrounded by intersecting sheet/filament wall arcs
+                    val wallNodes = 8
+                    val wnRng = Random(seed xor 0x6A09E667L)
+                    val wx = FloatArray(wallNodes)
+                    val wy = FloatArray(wallNodes)
+                    val wz = FloatArray(wallNodes)
+                    for (n in 0 until wallNodes) {
+                        val theta = wnRng.nextFloat() * (2.0 * PI).toFloat()
+                        val phi = acos(2f * wnRng.nextFloat() - 1f)
+                        val rr = 0.78f + wnRng.nextFloat() * 0.20f
+                        wx[n] = rr * sin(phi) * cos(theta)
+                        wy[n] = rr * cos(phi)
+                        wz[n] = rr * sin(phi) * sin(theta)
+                    }
+                    if (rng.nextFloat() < 0.06f) {
+                        // Rare isolated void dwarf galaxy inside the underdensity
+                        val theta = rng.nextFloat() * (2.0 * PI).toFloat()
+                        val phi = acos(2f * rng.nextFloat() - 1f)
+                        val rad = 0.12f + rng.nextFloat() * 0.45f
+                        x = rad * sin(phi) * cos(theta)
+                        y = rad * cos(phi)
+                        z = rad * sin(phi) * sin(theta)
+                        r = 0.55f; g = 0.68f; b = 0.88f
+                        kind = 1f
+                        size = 1.1f + rng.nextFloat() * 0.9f
+                    } else {
+                        // Peripheral bounding wall filament linking adjacent boundary nodes
+                        val nA = i % wallNodes
+                        val nB = (nA + 1 + (i % 2)) % wallNodes
+                        val t = rng.nextFloat()
+                        val bx = wx[nA] * (1f - t) + wx[nB] * t
+                        val by = wy[nA] * (1f - t) + wy[nB] * t
+                        val bz = wz[nA] * (1f - t) + wz[nB] * t
+                        val norm = sqrt(bx * bx + by * by + bz * bz).coerceAtLeast(0.1f)
+                        val wallR = 0.78f + rng.nextFloat() * 0.22f
+                        x = (bx / norm) * wallR + (rng.nextFloat() - 0.5f) * 0.08f
+                        y = (by / norm) * wallR + (rng.nextFloat() - 0.5f) * 0.08f
+                        z = (bz / norm) * wallR + (rng.nextFloat() - 0.5f) * 0.08f
+                        r = c2[0]; g = c2[1]; b = c2[2]
+                        kind = if (rng.nextFloat() < 0.50f) 1f else 2f
+                        size = if (kind < 1.5f) 1.1f + rng.nextFloat() * 1.4f else 2.2f + rng.nextFloat() * 1.8f
+                    }
+                }
+                else -> {
+                    val theta = rng.nextFloat() * (2.0 * PI).toFloat()
+                    val phi = acos(2f * rng.nextFloat() - 1f)
+                    val rad = rng.nextFloat().pow(0.8f) * 0.75f
+                    x = rad * sin(phi) * cos(theta)
+                    y = rad * cos(phi)
+                    z = rad * sin(phi) * sin(theta)
+                    r = c1[0]; g = c1[1]; b = c1[2]
+                    kind = 1f
+                    size = 1.6f + rng.nextFloat() * 1.8f
                 }
             }
 
@@ -604,6 +689,51 @@ object DeepSkyCloudFactory {
                         scale = 0.012f + (1f - rad) * 0.014f
                         kind = 2f
                     }
+                }
+                VisualStyle.COSMIC_FILAMENT -> {
+                    val nodeCount = 12
+                    val nodeRng = Random(seed xor 0x3C6EF372L)
+                    val nodeX = FloatArray(nodeCount)
+                    val nodeY = FloatArray(nodeCount)
+                    val nodeZ = FloatArray(nodeCount)
+                    for (n in 0 until nodeCount) {
+                        val theta = nodeRng.nextFloat() * (2.0 * PI).toFloat()
+                        val phi = acos(2f * nodeRng.nextFloat() - 1f)
+                        val rNode = if (n == 0) 0.08f else 0.24f + nodeRng.nextFloat().pow(0.75f) * 0.66f
+                        nodeX[n] = rNode * sin(phi) * cos(theta)
+                        nodeY[n] = rNode * cos(phi) * 0.58f
+                        nodeZ[n] = rNode * sin(phi) * sin(theta)
+                    }
+                    val nA = i % nodeCount
+                    val nB = (nA + 1 + (i % 3)) % nodeCount
+                    val t = rng.nextFloat()
+                    if (rng.nextFloat() < 0.35f) {
+                        x = nodeX[nA] + (rng.nextFloat() - 0.5f) * 0.08f
+                        y = nodeY[nA] + (rng.nextFloat() - 0.5f) * 0.08f
+                        z = nodeZ[nA] + (rng.nextFloat() - 0.5f) * 0.08f
+                        r = c2[0]; g = c2[1]; b = c2[2]
+                        scale = 0.032f + rng.nextFloat() * 0.028f
+                        kind = 2f
+                    } else {
+                        val arch = 4f * t * (1f - t)
+                        x = nodeX[nA] * (1f - t) + nodeX[nB] * t + sin((nA + 1) * 2.1f) * 0.12f * arch
+                        y = nodeY[nA] * (1f - t) + nodeY[nB] * t + cos((nB + 1) * 1.7f) * 0.09f * arch
+                        z = nodeZ[nA] * (1f - t) + nodeZ[nB] * t + sin((nA + nB + 2) * 1.5f) * 0.12f * arch
+                        r = c1[0]; g = c1[1]; b = c1[2]
+                        scale = 0.018f + rng.nextFloat() * 0.020f
+                        kind = 0f
+                    }
+                }
+                VisualStyle.COSMIC_VOID -> {
+                    val theta = rng.nextFloat() * (2.0 * PI).toFloat()
+                    val phi = acos(2f * rng.nextFloat() - 1f)
+                    val rad = 0.80f + rng.nextFloat() * 0.18f
+                    x = rad * sin(phi) * cos(theta)
+                    y = rad * cos(phi)
+                    z = rad * sin(phi) * sin(theta)
+                    r = c2[0]; g = c2[1]; b = c2[2]
+                    scale = 0.014f + rng.nextFloat() * 0.016f
+                    kind = 0f
                 }
                 else -> {
                     val ang = rng.nextFloat() * (2.0 * PI).toFloat()

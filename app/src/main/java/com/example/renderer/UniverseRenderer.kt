@@ -595,7 +595,7 @@ class UniverseRenderer(
                 GLES30.glUniform1i(bloomCompositeProg.uniform("uBloomTex"), 1)
                 GLES30.glUniform1f(
                     bloomCompositeProg.uniform("uBloomStrength"),
-                    if (usingBloomFbo) 0.44f else 0.0f
+                    if (usingBloomFbo) 0.36f else 0.0f
                 )
                 GLES30.glUniform1f(bloomCompositeProg.uniform("uExposure"), exposureLinear)
                 quadMesh.draw()
@@ -756,14 +756,14 @@ class UniverseRenderer(
 
         val speedKm = smoothedVelVec.length()
         val velDir = if (speedKm > 1e-4) smoothedVelVec / speedKm else camera.orientation.forward()
-        val rawStreak = if (fastTravel.isActive && speedKm > 800.0) {
-            ((log10(speedKm) - 2.9) / 12.2).toFloat().coerceIn(0f, 1.1f)
-        } else if (speedKm > 2_500.0) {
-            ((log10(speedKm) - 3.4) / 12.2).toFloat().coerceIn(0f, 1.0f)
+        val rawStreak = if (fastTravel.isActive && speedKm > 12_000.0) {
+            ((log10(speedKm) - 4.08) / 11.2).toFloat().coerceIn(0f, 1.15f)
+        } else if (speedKm > 25_000.0) {
+            ((log10(speedKm) - 4.40) / 11.2).toFloat().coerceIn(0f, 1.05f)
         } else {
             0f
         }
-        val streakAmount = (rawStreak * gfx.starStreakIntensity).coerceIn(0f, 1.25f)
+        val streakAmount = (rawStreak * gfx.starStreakIntensity).coerceIn(0f, 1.15f)
         val pixelScale = (renderTargetH / 720f).coerceIn(1.0f, 3.0f) * 1.25f
 
         viewRotMat3[0] = viewMatrix[0]; viewRotMat3[1] = viewMatrix[1]; viewRotMat3[2] = viewMatrix[2]
@@ -865,6 +865,7 @@ class UniverseRenderer(
         val camUpZ = viewMatrix[9]
 
         val fovRad = Math.toRadians(54.0)
+        val camFromSolPc = camera.coord.sectorPc.length()
 
         for (obj in allActive) {
             if (!isDeepSkyVolume(obj.type)) continue
@@ -873,9 +874,14 @@ class UniverseRenderer(
             val distPc = deltaPc.length().coerceAtLeast(1e-6)
             val radiusPc = (obj.radiusKm / CosmicConstants.KM_PER_PC).coerceAtLeast(1e-4)
 
-            if ((obj.type == ObjectType.COSMIC_STRUCTURE || obj.type == ObjectType.GALAXY_CLUSTER) &&
-                distPc < 150_000.0 && obj.id != selectedObjectId
-            ) continue
+            val isCosmicWeb = obj.type == ObjectType.COSMIC_STRUCTURE || obj.type == ObjectType.GALAXY_CLUSTER
+            if (isCosmicWeb && camFromSolPc < 220_000.0 && obj.id != selectedObjectId) continue
+            val webVis = if (!isCosmicWeb || obj.id == selectedObjectId) {
+                1f
+            } else {
+                ((camFromSolPc - 220_000.0) / 1_280_000.0).toFloat().coerceIn(0f, 1f)
+            }
+            if (webVis < 0.02f) continue
 
             val isOpenCluster = obj.type == ObjectType.STAR_CLUSTER &&
                 (obj.subType.contains("Open", ignoreCase = true) || obj.id in OPEN_CLUSTER_IDS)
@@ -920,7 +926,7 @@ class UniverseRenderer(
             } else {
                 ((2.0 * kotlin.math.atan(angularSize)) / fovRad).toFloat().coerceIn(0f, 1.4f)
             }
-            val alpha = (0.35f + angularSize.toFloat() * 4.5f).coerceIn(0.28f, 0.85f)
+            val alpha = ((0.35f + angularSize.toFloat() * 4.5f).coerceIn(0.28f, 0.85f)) * webVis
 
             val deepStyleInt = when (obj.visualStyle) {
                 VisualStyle.GALAXY_SPIRAL -> 0
@@ -933,6 +939,8 @@ class UniverseRenderer(
                 VisualStyle.GALAXY_LENTICULAR -> 7
                 VisualStyle.GALAXY_RING -> 8
                 VisualStyle.GALAXY_MERGER -> 9
+                VisualStyle.COSMIC_FILAMENT -> 10
+                VisualStyle.COSMIC_VOID -> 11
                 else -> -1
             }
 
@@ -948,11 +956,11 @@ class UniverseRenderer(
                 } else {
                     (2 + abs(obj.id.hashCode() % 3)).toFloat()
                 }
-                val volAlpha = if (obj.id == "gal_milky_way" && distPc < radiusPc) {
+                val volAlpha = (if (obj.id == "gal_milky_way" && distPc < radiusPc) {
                     (0.36f + 0.50f * (distPc / radiusPc).toFloat()).coerceIn(0.36f, 0.86f)
                 } else {
                     (0.65f + angularSize.toFloat() * 2.5f).coerceIn(0.65f, 1.0f)
-                }
+                }) * webVis
 
                 val effectiveVolSteps = when {
                     screenCoverage > 0.78f -> min(baseVolSteps, if (baseVolDetail >= 3) 18 else 14)

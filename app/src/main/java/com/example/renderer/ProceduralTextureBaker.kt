@@ -481,13 +481,13 @@ object ProceduralTextureBaker {
     }
 
     /**
-     * Generates a 1024x512 equirectangular Earth geophysical & biome map:
+     * Generates a 2048x1024 equirectangular Earth geophysical & biome map:
      * R = elevation (<0.50 ocean bathymetry, 0.50 sea level, >0.50 continents & orogeny)
      * G = natural biome humidity/vegetation (0=hyper-arid desert, 0.5=temperate, 1=rainforest)
      * B = mountain/plateau relief intensity
      * A = sharp landmask + coastal shelf transition
      */
-    fun bakeEarthGeophyMap(width: Int = 1024, height: Int = 512): ByteArray {
+    fun bakeEarthGeophyMap(width: Int = 2048, height: Int = 1024): ByteArray {
         val rgba = ByteArray(width * height * 4)
         var ptr = 0
 
@@ -501,114 +501,122 @@ object ProceduralTextureBaker {
         )
 
         val continents = listOf(
-            // North America
-            GeoBlob(63f, -150f, 6f, 15f, -12f, 0.92f),   // Alaska
-            GeoBlob(58f, -110f, 13f, 22f, -18f, 1.05f),  // Canada
-            GeoBlob(44f, -100f, 13f, 22f, -8f, 1.08f),   // Central US / Rockies
-            GeoBlob(38f, -82f, 8f, 10f, 24f, 0.92f),     // US East Coast
-            GeoBlob(28f, -81.5f, 4.5f, 2.2f, -8f, 0.72f),// Florida
-            GeoBlob(23f, -102f, 7f, 6f, -34f, 0.90f),    // Mexico
-            GeoBlob(13f, -86f, 4.5f, 5.5f, -38f, 0.72f), // Central America
-            GeoBlob(21.5f, -77f, 2.4f, 6.5f, -14f, 0.72f), // Cuba/Greater Antilles
+            // North America & Caribbean
+            GeoBlob(63.5f, -152f, 5.8f, 15.5f, -12f, 0.94f), // Alaska
+            GeoBlob(58f, -110f, 13f, 22f, -18f, 1.06f),      // Canada
+            GeoBlob(48.5f, -56f, 2.5f, 3.2f, 18f, 0.76f),    // Newfoundland
+            GeoBlob(44f, -100f, 13f, 22f, -8f, 1.08f),       // Central US / Rockies
+            GeoBlob(38f, -82f, 8f, 10f, 24f, 0.93f),         // US East Coast
+            GeoBlob(28f, -81.5f, 4.4f, 1.9f, -8f, 0.74f),    // Florida
+            GeoBlob(26.5f, -111.5f, 4.5f, 1.3f, -34f, 0.72f),// Baja California
+            GeoBlob(23f, -102f, 7f, 5.8f, -34f, 0.90f),      // Mexico
+            GeoBlob(13f, -86f, 4.2f, 5.2f, -38f, 0.74f),     // Central America
+            GeoBlob(21.5f, -77f, 2.2f, 6.2f, -14f, 0.72f),   // Cuba / Greater Antilles
             // Greenland & Iceland
-            GeoBlob(73f, -42f, 9.5f, 16f, 14f, 1.10f),
-            GeoBlob(65f, -18.5f, 2.2f, 4.0f, 0f, 0.76f),
+            GeoBlob(73f, -42f, 9.5f, 16f, 14f, 1.12f),
+            GeoBlob(65f, -18.5f, 2.1f, 3.8f, 0f, 0.78f),
             // South America
-            GeoBlob(4f, -68f, 8f, 10f, -20f, 0.98f),     // Colombia/Venezuela
-            GeoBlob(-6f, -56f, 12f, 17f, -15f, 1.15f),   // Amazon & Brazil
-            GeoBlob(-17f, -43f, 10f, 8f, 20f, 0.96f),    // Eastern Brazil bulge
-            GeoBlob(-22f, -65f, 14f, 6.5f, 8f, 1.05f),   // Central Andes / Chaco
-            GeoBlob(-41f, -68f, 13f, 4.5f, 14f, 0.92f),  // Patagonia
+            GeoBlob(4f, -68f, 8f, 10f, -20f, 0.98f),         // Colombia/Venezuela
+            GeoBlob(-6f, -56f, 12f, 17f, -15f, 1.15f),       // Amazon & Brazil
+            GeoBlob(-17f, -43f, 10f, 8f, 20f, 0.96f),        // Eastern Brazil bulge
+            GeoBlob(-22f, -65f, 14f, 6.5f, 8f, 1.05f),       // Central Andes / Chaco
+            GeoBlob(-41f, -68f, 13f, 4.2f, 14f, 0.92f),      // Patagonia
             // Europe
-            GeoBlob(40.5f, -4f, 4.2f, 4.8f, 0f, 0.88f),  // Iberia
-            GeoBlob(47.5f, 4f, 5.2f, 6.5f, 12f, 0.92f),  // France / W Europe
-            GeoBlob(54f, -2.5f, 3.8f, 2.8f, -10f, 0.78f),// Great Britain
-            GeoBlob(53.3f, -8f, 2.0f, 1.8f, 0f, 0.68f),  // Ireland
-            GeoBlob(43f, 12.5f, 4.5f, 2.2f, -32f, 0.80f),// Italy
-            GeoBlob(51f, 22f, 7f, 14f, 6f, 0.98f),       // Central/East Europe
-            GeoBlob(63f, 17f, 7.5f, 9.5f, 36f, 0.94f),   // Scandinavia
-            GeoBlob(41.5f, 23f, 4.0f, 4.2f, -10f, 0.82f),// Balkans
+            GeoBlob(40.5f, -4f, 4.2f, 4.8f, 0f, 0.90f),      // Iberia
+            GeoBlob(47.5f, 4f, 5.2f, 6.5f, 12f, 0.92f),      // France / W Europe
+            GeoBlob(54f, -2.5f, 3.8f, 2.5f, -10f, 0.80f),    // Great Britain
+            GeoBlob(53.3f, -8f, 1.9f, 1.7f, 0f, 0.70f),      // Ireland
+            GeoBlob(42.8f, 12.5f, 4.6f, 1.9f, -34f, 0.82f),  // Italy
+            GeoBlob(37.5f, 14.2f, 1.2f, 1.6f, 0f, 0.68f),    // Sicily
+            GeoBlob(51f, 22f, 7f, 14f, 6f, 0.98f),           // Central/East Europe
+            GeoBlob(63f, 17f, 7.5f, 9.5f, 36f, 0.96f),       // Scandinavia
+            GeoBlob(40.5f, 22.5f, 4.0f, 3.8f, -10f, 0.84f),  // Balkans / Greece
             // Africa
-            GeoBlob(31f, -3f, 5.2f, 8.5f, 12f, 0.94f),   // Morocco/Algeria
-            GeoBlob(21f, 6f, 11f, 18f, -4f, 1.16f),      // Sahara / West Africa
-            GeoBlob(12f, 24f, 11f, 15f, 0f, 1.12f),      // Sahel / Sudan
-            GeoBlob(8.5f, 44f, 6.5f, 7.5f, 25f, 0.92f),  // Horn of Africa
-            GeoBlob(-2f, 23f, 11f, 10f, 0f, 1.10f),      // Congo / East Africa
-            GeoBlob(-18f, 24f, 11f, 9f, 6f, 1.06f),      // Southern Africa
-            GeoBlob(-29f, 24f, 6.5f, 5.5f, 10f, 0.90f),  // South Africa cape
-            GeoBlob(-19f, 46.5f, 6.2f, 2.5f, 18f, 0.86f),// Madagascar
+            GeoBlob(31f, -3f, 5.2f, 8.5f, 12f, 0.94f),       // Morocco/Algeria
+            GeoBlob(21f, 6f, 11f, 18f, -4f, 1.16f),          // Sahara / West Africa
+            GeoBlob(12f, 24f, 11f, 15f, 0f, 1.12f),          // Sahel / Sudan
+            GeoBlob(8.5f, 44f, 6.2f, 7.2f, 25f, 0.94f),      // Horn of Africa
+            GeoBlob(-2f, 23f, 11f, 10f, 0f, 1.10f),          // Congo / East Africa
+            GeoBlob(-18f, 24f, 11f, 9f, 6f, 1.06f),          // Southern Africa
+            GeoBlob(-29f, 24f, 6.5f, 5.5f, 10f, 0.90f),      // South Africa cape
+            GeoBlob(-19f, 46.5f, 6.2f, 2.2f, 18f, 0.88f),    // Madagascar
             // Middle East & Asia
-            GeoBlob(39f, 35f, 3.2f, 7.0f, 0f, 0.88f),    // Anatolia
-            GeoBlob(23.5f, 45f, 7.5f, 8.5f, -32f, 1.00f),// Arabian Peninsula
-            GeoBlob(33f, 54f, 6.5f, 8.5f, -16f, 0.98f),  // Iran / Plateau
-            GeoBlob(50f, 68f, 12f, 24f, 4f, 1.14f),      // Kazakhstan / Steppe
-            GeoBlob(63f, 98f, 12f, 36f, 2f, 1.16f),      // Siberia
-            GeoBlob(66f, 146f, 8f, 26f, -8f, 1.04f),     // Far East Siberia
-            GeoBlob(57f, 160f, 5.5f, 3.0f, 22f, 0.80f),  // Kamchatka
-            GeoBlob(34f, 86f, 9.5f, 16f, -8f, 1.18f),    // Tibet / Himalayas
-            GeoBlob(21f, 78f, 8.5f, 7.2f, 6f, 1.02f),    // India
-            GeoBlob(12f, 77.5f, 5.0f, 3.2f, 0f, 0.86f),  // South India
-            GeoBlob(34f, 110f, 10.5f, 13f, 8f, 1.12f),   // China
-            GeoBlob(16f, 102f, 7.5f, 5.0f, -15f, 0.94f), // Indochina
-            GeoBlob(5f, 101.5f, 4.5f, 1.8f, -24f, 0.76f),// Malay Peninsula
-            GeoBlob(37f, 127.5f, 3.0f, 1.8f, -14f, 0.74f),// Korea
-            GeoBlob(36.5f, 138.5f, 5.0f, 2.4f, 38f, 0.82f),// Japan
-            GeoBlob(-1f, 101.5f, 4.8f, 2.2f, -42f, 0.78f),// Sumatra
-            GeoBlob(1f, 114f, 4.0f, 3.6f, 15f, 0.82f),   // Borneo
-            GeoBlob(-7.2f, 110f, 1.6f, 4.8f, -5f, 0.72f),// Java
-            GeoBlob(-5f, 141f, 3.5f, 7.0f, -18f, 0.84f), // New Guinea
-            GeoBlob(13f, 122f, 4.5f, 2.0f, -10f, 0.72f), // Philippines
+            GeoBlob(39f, 35f, 3.2f, 7.0f, 0f, 0.90f),        // Anatolia
+            GeoBlob(23.5f, 45f, 7.5f, 8.5f, -32f, 1.02f),    // Arabian Peninsula
+            GeoBlob(33f, 54f, 6.5f, 8.5f, -16f, 0.98f),      // Iran / Plateau
+            GeoBlob(50f, 68f, 12f, 24f, 4f, 1.14f),          // Kazakhstan / Steppe
+            GeoBlob(63f, 98f, 12f, 36f, 2f, 1.16f),          // Siberia
+            GeoBlob(66f, 146f, 8f, 26f, -8f, 1.04f),         // Far East Siberia
+            GeoBlob(57f, 160f, 5.5f, 2.8f, 22f, 0.82f),      // Kamchatka
+            GeoBlob(34f, 86f, 9.5f, 16f, -8f, 1.18f),        // Tibet / Himalayas
+            GeoBlob(21f, 78f, 8.5f, 7.2f, 6f, 1.02f),        // India
+            GeoBlob(12f, 77.5f, 5.0f, 3.2f, 0f, 0.86f),      // South India
+            GeoBlob(7.8f, 80.7f, 1.8f, 1.2f, 0f, 0.72f),     // Sri Lanka
+            GeoBlob(34f, 110f, 10.5f, 13f, 8f, 1.12f),       // China
+            GeoBlob(23.7f, 121f, 1.8f, 1.1f, 15f, 0.70f),    // Taiwan
+            GeoBlob(16f, 102f, 7.5f, 5.0f, -15f, 0.94f),     // Indochina
+            GeoBlob(5f, 101.5f, 4.5f, 1.6f, -24f, 0.78f),    // Malay Peninsula
+            GeoBlob(37f, 127.5f, 3.0f, 1.8f, -14f, 0.76f),   // Korea
+            GeoBlob(36.5f, 138.5f, 5.0f, 2.2f, 38f, 0.84f),  // Japan
+            GeoBlob(-1f, 101.5f, 4.8f, 2.0f, -42f, 0.80f),   // Sumatra
+            GeoBlob(1f, 114f, 4.0f, 3.6f, 15f, 0.84f),       // Borneo
+            GeoBlob(-2f, 120.5f, 2.8f, 2.4f, 20f, 0.74f),    // Sulawesi
+            GeoBlob(-7.2f, 110f, 1.5f, 4.8f, -5f, 0.74f),    // Java
+            GeoBlob(-5f, 141f, 3.4f, 7.0f, -18f, 0.86f),     // New Guinea
+            GeoBlob(13f, 122f, 4.5f, 1.9f, -10f, 0.74f),     // Philippines
             // Australia & New Zealand
-            GeoBlob(-25f, 124f, 9.5f, 11f, -6f, 1.04f),  // Western Australia
-            GeoBlob(-26f, 142f, 9.0f, 9.5f, 10f, 1.02f), // Eastern Australia
-            GeoBlob(-14f, 143f, 4.0f, 2.5f, -12f, 0.76f),// Cape York
-            GeoBlob(-42f, 146.5f, 2.0f, 2.0f, 0f, 0.72f),// Tasmania
-            GeoBlob(-42f, 172f, 4.8f, 2.0f, 38f, 0.80f)  // New Zealand
+            GeoBlob(-25f, 124f, 9.5f, 11f, -6f, 1.04f),      // Western Australia
+            GeoBlob(-26f, 142f, 9.0f, 9.5f, 10f, 1.02f),     // Eastern Australia
+            GeoBlob(-14f, 143f, 4.0f, 2.4f, -12f, 0.78f),    // Cape York
+            GeoBlob(-42f, 146.5f, 2.0f, 2.0f, 0f, 0.74f),    // Tasmania
+            GeoBlob(-43.5f, 170.5f, 3.0f, 1.4f, 40f, 0.80f), // NZ South Island
+            GeoBlob(-38.5f, 175.8f, 2.4f, 1.4f, 28f, 0.76f)  // NZ North Island
         )
 
         val seaCutouts = listOf(
-            GeoBlob(60f, -84f, 6.0f, 8.5f, 0f, 0.92f),   // Hudson Bay
-            GeoBlob(25f, -90f, 5.2f, 7.8f, 0f, 0.95f),   // Gulf of Mexico
-            GeoBlob(15f, -75f, 5.0f, 11f, 0f, 0.85f),    // Caribbean
-            GeoBlob(36f, 15f, 4.2f, 16f, -6f, 0.98f),    // Western/Central Med
-            GeoBlob(34.5f, 29f, 3.4f, 8.5f, 0f, 0.92f),  // Eastern Med
-            GeoBlob(43.2f, 34f, 2.4f, 4.8f, 0f, 0.88f),  // Black Sea
-            GeoBlob(21f, 38f, 7.0f, 1.6f, -32f, 0.88f),  // Red Sea
-            GeoBlob(26.5f, 52f, 2.2f, 3.5f, -30f, 0.82f),// Persian Gulf
-            GeoBlob(42f, 51f, 4.5f, 2.2f, -6f, 0.78f),   // Caspian Sea
-            GeoBlob(58f, 19f, 5.0f, 3.5f, 28f, 0.82f),   // Baltic Sea
-            GeoBlob(56.5f, 3f, 4.5f, 4.2f, 0f, 0.82f),   // North Sea
-            GeoBlob(2f, 2f, 5.5f, 8.5f, 0f, 0.95f),      // Gulf of Guinea
-            GeoBlob(15f, 89f, 5.8f, 5.5f, 0f, 0.90f),    // Bay of Bengal
-            GeoBlob(15f, 65f, 6.5f, 7.0f, 0f, 0.90f),    // Arabian Sea
-            GeoBlob(-34f, 131f, 3.5f, 6.5f, 0f, 0.85f),  // Great Australian Bight
-            GeoBlob(-13.5f, 139f, 3.0f, 3.0f, 0f, 0.84f),// Gulf of Carpentaria
-            GeoBlob(40f, 134f, 4.5f, 4.5f, 30f, 0.88f)   // Sea of Japan
+            GeoBlob(60f, -84f, 6.0f, 8.5f, 0f, 0.92f),       // Hudson Bay
+            GeoBlob(25f, -90f, 5.2f, 7.8f, 0f, 0.95f),       // Gulf of Mexico
+            GeoBlob(15f, -75f, 5.0f, 11f, 0f, 0.86f),        // Caribbean
+            GeoBlob(36f, 15f, 4.2f, 16f, -6f, 0.98f),        // Western/Central Med
+            GeoBlob(34.5f, 29f, 3.4f, 8.5f, 0f, 0.92f),      // Eastern Med
+            GeoBlob(43.2f, 34f, 2.4f, 4.8f, 0f, 0.88f),      // Black Sea
+            GeoBlob(21f, 38f, 7.0f, 1.5f, -32f, 0.90f),      // Red Sea
+            GeoBlob(26.5f, 52f, 2.2f, 3.5f, -30f, 0.84f),    // Persian Gulf
+            GeoBlob(42f, 51f, 4.5f, 2.2f, -6f, 0.80f),       // Caspian Sea
+            GeoBlob(58f, 19f, 5.0f, 3.5f, 28f, 0.84f),       // Baltic Sea
+            GeoBlob(56.5f, 3f, 4.5f, 4.2f, 0f, 0.84f),       // North Sea
+            GeoBlob(2f, 2f, 5.5f, 8.5f, 0f, 0.95f),          // Gulf of Guinea
+            GeoBlob(15f, 89f, 5.8f, 5.5f, 0f, 0.90f),        // Bay of Bengal
+            GeoBlob(15f, 65f, 6.5f, 7.0f, 0f, 0.90f),        // Arabian Sea
+            GeoBlob(-34f, 131f, 3.5f, 6.5f, 0f, 0.86f),      // Great Australian Bight
+            GeoBlob(-13.5f, 139f, 3.0f, 3.0f, 0f, 0.84f),    // Gulf of Carpentaria
+            GeoBlob(40f, 134f, 4.5f, 4.5f, 30f, 0.88f)       // Sea of Japan
         )
 
         val mountainChains = listOf(
-            GeoBlob(33f, 86f, 4.8f, 12f, -14f, 0.95f),   // Himalayas / Tibetan Plateau
-            GeoBlob(-16f, -69f, 18f, 3.0f, 12f, 0.88f),  // Andes
-            GeoBlob(46f, -114f, 14f, 4.5f, -22f, 0.78f), // Rockies
-            GeoBlob(46.5f, 10f, 2.2f, 4.5f, 12f, 0.65f), // Alps
-            GeoBlob(5f, 36f, 11f, 3.0f, 8f, 0.60f),      // East African Highlands
-            GeoBlob(62f, -42f, 10f, 10f, 0f, 0.55f)      // Greenland ice dome
+            GeoBlob(33f, 86f, 4.8f, 12f, -14f, 0.96f),       // Himalayas / Tibetan Plateau
+            GeoBlob(-16f, -69f, 18f, 3.0f, 12f, 0.90f),      // Andes
+            GeoBlob(46f, -114f, 14f, 4.5f, -22f, 0.80f),     // Rockies
+            GeoBlob(46.5f, 10f, 2.2f, 4.5f, 12f, 0.68f),     // Alps
+            GeoBlob(5f, 36f, 11f, 3.0f, 8f, 0.62f),          // East African Highlands
+            GeoBlob(62f, -42f, 10f, 10f, 0f, 0.56f)          // Greenland ice dome
         )
 
         val deserts = listOf(
-            GeoBlob(23f, 12f, 9f, 22f, 0f, 1.05f),       // Sahara
-            GeoBlob(23f, 46f, 6.5f, 8f, -20f, 0.95f),    // Arabia
-            GeoBlob(41f, 94f, 6f, 13f, 6f, 0.82f),       // Gobi / Taklamakan
-            GeoBlob(-24f, 130f, 7f, 11f, 0f, 0.85f),     // Australian Outback
-            GeoBlob(-24f, 19f, 5.5f, 5f, 0f, 0.76f),     // Kalahari / Namib
-            GeoBlob(33f, -112f, 5.5f, 5.5f, -18f, 0.78f) // Sonora / Mojave
+            GeoBlob(23f, 12f, 9f, 22f, 0f, 1.05f),           // Sahara
+            GeoBlob(23f, 46f, 6.5f, 8f, -20f, 0.95f),        // Arabia
+            GeoBlob(41f, 94f, 6f, 13f, 6f, 0.84f),           // Gobi / Taklamakan
+            GeoBlob(-24f, 130f, 7f, 11f, 0f, 0.86f),         // Australian Outback
+            GeoBlob(-24f, 19f, 5.5f, 5f, 0f, 0.78f),         // Kalahari / Namib
+            GeoBlob(33f, -112f, 5.5f, 5.5f, -18f, 0.80f),    // Sonora / Mojave
+            GeoBlob(-23f, -69f, 5.5f, 2.2f, 8f, 0.76f)       // Atacama
         )
 
         val rainforests = listOf(
-            GeoBlob(-4f, -61f, 10f, 13f, 0f, 1.05f),     // Amazonia
-            GeoBlob(1f, 21f, 7.5f, 9f, 0f, 0.98f),       // Congo Basin
-            GeoBlob(-1f, 110f, 8f, 18f, -8f, 0.95f),     // Maritime SE Asia
-            GeoBlob(11f, 102f, 6f, 6f, 0f, 0.85f)        // Indochina
+            GeoBlob(-4f, -61f, 10f, 13f, 0f, 1.06f),         // Amazonia
+            GeoBlob(1f, 21f, 7.5f, 9f, 0f, 0.98f),           // Congo Basin
+            GeoBlob(-1f, 110f, 8f, 18f, -8f, 0.96f),         // Maritime SE Asia
+            GeoBlob(11f, 102f, 6f, 6f, 0f, 0.86f)            // Indochina
         )
 
         for (y in 0 until height) {
@@ -653,9 +661,10 @@ object ProceduralTextureBaker {
                     seaCut = max(seaCut, sphericalGaussian(nx, ny, nz, c.lat, c.lon, c.rLat, c.rLon, c.rot, c.w))
                 }
 
-                val coastNoise = fbm3D(px * 7.5f, py * 7.5f, pz * 7.5f, 4, 1303) * 0.22f
-                val fineCoast = fbm3D(px * 22f, py * 22f, pz * 22f, 3, 1361) * 0.09f
-                val rawHeight = (landScore - seaCut * 0.74f) - 0.42f + coastNoise + fineCoast
+                val coastNoise = fbm3D(px * 7.5f, py * 7.5f, pz * 7.5f, 4, 1303) * 0.21f
+                val fineCoast = fbm3D(px * 24f, py * 24f, pz * 24f, 3, 1361) * 0.09f
+                val microCoast = fbm3D(px * 56f, py * 56f, pz * 56f, 2, 1381) * 0.038f
+                val rawHeight = (landScore - seaCut * 0.74f) - 0.42f + coastNoise + fineCoast + microCoast
 
                 var mtnScore = 0f
                 for (m in mountainChains) {
@@ -697,27 +706,37 @@ object ProceduralTextureBaker {
     }
 
     /**
-     * Generates a 1024x512 equirectangular Mars topography & basaltic albedo map:
+     * Generates a 2048x1024 equirectangular Mars topography & basaltic albedo map:
      * R = Martian elevation (Vastitas Borealis lowlands, Tharsis bulge, Olympus Mons, Valles Marineris, Hellas)
      * G = dark basaltic albedo (0 = dark Syrtis Major / Acidalia, 1 = bright iron-oxide Arabia/Tharsis dust)
      * B = multi-scale canyon/crater rim sharpness
      * A = fine regolith variation
      */
-    fun bakeMarsAlbedoTopo(width: Int = 1024, height: Int = 512): ByteArray {
+    fun bakeMarsAlbedoTopo(width: Int = 2048, height: Int = 1024): ByteArray {
         val rgba = ByteArray(width * height * 4)
         var ptr = 0
 
         data class MarsFeature(val lat: Float, val lon: Float, val rLat: Float, val rLon: Float, val rot: Float, val w: Float)
 
         val darkBasalt = listOf(
-            MarsFeature(9f, 69.5f, 16f, 11f, 10f, 0.92f),      // Syrtis Major
-            MarsFeature(50f, -21f, 17f, 28f, -8f, 0.85f),      // Acidalia Planitia
-            MarsFeature(-18f, -28f, 14f, 24f, 15f, 0.82f),     // Mare Erythraeum / Margaritifer
-            MarsFeature(-25f, -85f, 10f, 16f, 0f, 0.72f),      // Solis Lacus
-            MarsFeature(-4f, 22f, 8f, 30f, -5f, 0.76f),        // Sinus Sabaeus / Meridiani
-            MarsFeature(-28f, 145f, 12f, 34f, -15f, 0.78f),    // Mare Cimmerium
-            MarsFeature(-30f, -155f, 10f, 26f, 12f, 0.74f)     // Mare Sirenum
+            MarsFeature(9f, 69.5f, 16f, 11f, 10f, 0.94f),      // Syrtis Major
+            MarsFeature(50f, -21f, 17f, 28f, -8f, 0.88f),      // Acidalia Planitia
+            MarsFeature(-18f, -28f, 14f, 24f, 15f, 0.84f),     // Mare Erythraeum / Margaritifer
+            MarsFeature(-25f, -85f, 10f, 16f, 0f, 0.74f),      // Solis Lacus
+            MarsFeature(-4f, 22f, 8f, 30f, -5f, 0.78f),        // Sinus Sabaeus / Meridiani
+            MarsFeature(-28f, 145f, 12f, 34f, -15f, 0.80f),    // Mare Cimmerium
+            MarsFeature(-30f, -155f, 10f, 26f, 12f, 0.76f)     // Mare Sirenum
         )
+
+        val mCount = 110
+        val mVec = Array(mCount) { idx ->
+            val u = hash3(idx, 4, 9, 2501)
+            val v = hash3(idx, 7, 13, 2521)
+            val lat = (Math.asin((u * 2f - 1f).toDouble()) * 180.0 / PI).toFloat()
+            val lon = v * 360f - 180f
+            sphereVecFromLatLon(lat, lon)
+        }
+        val mRad = FloatArray(mCount) { idx -> 0.022f + hash3(idx, 11, 19, 2543).pow(2.2f) * 0.085f }
 
         for (y in 0 until height) {
             val latDeg = 90f - ((y + 0.5f) / height) * 180f
@@ -735,37 +754,57 @@ object ProceduralTextureBaker {
                 // Crustal dichotomy: northern lowlands vs southern highlands
                 val dichotomy = smoothstep(22f, -18f, latDeg + fbm3D(px * 2.4f, py * 2.4f, pz * 2.4f, 3, 2101) * 18f) * 0.28f
 
-                // Tharsis volcanic plateau + Olympus Mons + Tharsis Montes
+                // Tharsis volcanic plateau + Olympus Mons + Tharsis Montes + Elysium Mons
                 val tharsis = sphericalGaussian(px, py, pz, 2f, -108f, 28f, 34f, 0f, 0.30f)
-                val olympus = sphericalGaussian(px, py, pz, 18.6f, -133.8f, 4.8f, 5.2f, 0f, 0.42f)
+                val olympus = sphericalGaussian(px, py, pz, 18.6f, -133.8f, 4.8f, 5.2f, 0f, 0.44f) -
+                    sphericalGaussian(px, py, pz, 18.6f, -133.8f, 0.9f, 1.0f, 0f, 0.12f)
+                val elysium = sphericalGaussian(px, py, pz, 25.0f, 147.2f, 5.2f, 5.8f, 0f, 0.26f)
                 val montes =
                     sphericalGaussian(px, py, pz, 11.8f, -104.1f, 3.0f, 3.0f, 0f, 0.24f) +
                     sphericalGaussian(px, py, pz, 1.5f, -112.9f, 3.0f, 3.0f, 0f, 0.24f) +
                     sphericalGaussian(px, py, pz, -8.3f, -120.1f, 3.0f, 3.0f, 0f, 0.24f)
 
-                // Valles Marineris giant east-west chasm
-                val valles = sphericalGaussian(px, py, pz, -13.9f, -62f, 2.2f, 24f, -6f, 0.44f)
+                // Valles Marineris giant east-west chasm + Candor/Coprates branching
+                val valles = max(
+                    sphericalGaussian(px, py, pz, -13.9f, -62f, 1.9f, 24f, -6f, 0.48f),
+                    sphericalGaussian(px, py, pz, -8.5f, -72f, 2.2f, 9f, 14f, 0.32f)
+                )
 
-                // Hellas & Argyre basins
-                val hellas = sphericalGaussian(px, py, pz, -42.4f, 70.5f, 15f, 20f, 0f, 0.36f)
-                val argyre = sphericalGaussian(px, py, pz, -49.7f, -43.9f, 8f, 11f, 0f, 0.26f)
+                // Hellas, Argyre & Isidis basins
+                val hellas = sphericalGaussian(px, py, pz, -42.4f, 70.5f, 15f, 20f, 0f, 0.38f)
+                val argyre = sphericalGaussian(px, py, pz, -49.7f, -43.9f, 8f, 11f, 0f, 0.28f)
+                val isidis = sphericalGaussian(px, py, pz, 12.9f, 87.0f, 7.5f, 9.0f, 0f, 0.22f)
+
+                val highlandMask = smoothstep(-0.08f, 0.26f, dichotomy)
+                var craterElev = 0f
+                for (c in 0 until mCount) {
+                    val cv = mVec[c]
+                    val dotC = (px * cv[0] + py * cv[1] + pz * cv[2]).coerceIn(-1f, 1f)
+                    if (dotC < 0.94f) continue
+                    val d = acos(dotC) / mRad[c]
+                    if (d < 1.35f) {
+                        val bowl = -0.26f * (1f - smoothstep(0.22f, 0.90f, d))
+                        val rim = 0.24f * exp(-((d - 0.95f) * 6.8f).let { it * it })
+                        craterElev += (bowl + rim) * (0.28f + 0.72f * highlandMask)
+                    }
+                }
 
                 val terrainNoise = fbm3D(px * 4.5f, py * 4.5f, pz * 4.5f, 4, 2143) * 0.14f
-                val ridges = ridged3D(px * 10f, py * 10f, pz * 10f, 3, 2179) * 0.16f
+                val ridges = ridged3D(px * 11f, py * 11f, pz * 11f, 3, 2179) * 0.17f
 
-                val elev = (0.34f + dichotomy + tharsis + olympus + montes - valles - hellas - argyre + terrainNoise + ridges * 0.5f)
+                val elev = (0.34f + dichotomy + tharsis + olympus + elysium + montes - valles - hellas - argyre - isidis + terrainNoise + ridges * 0.5f + craterElev * 0.55f)
                     .coerceIn(0.02f, 0.99f)
 
                 var basalt = 0f
                 for (db in darkBasalt) {
-                    val warp = fbm3D(px * 5f, py * 5f, pz * 5f, 3, 2203) * 0.08f
+                    val warp = fbm3D(px * 5.2f, py * 5.2f, pz * 5.2f, 3, 2203) * 0.08f
                     basalt = max(basalt, sphericalGaussian(px + warp, py, pz - warp, db.lat, db.lon, db.rLat, db.rLon, db.rot, db.w))
                 }
-                val windStreaks = fbm3D(px * 11f + 2f, py * 18f, pz * 11f, 3, 2243) * 0.14f
+                val windStreaks = fbm3D(px * 13f + 2f, py * 20f, pz * 13f, 3, 2243) * 0.14f
                 // Bright dust in Arabia/Tharsis, dark exposed basalt in Syrtis/Acidalia/Valles floor
-                val albedoBright = (0.76f - basalt * 0.62f - valles * 0.35f + windStreaks).coerceIn(0.05f, 0.98f)
-                val scarpDetail = (ridges + valles * 0.8f + olympus * 0.7f).coerceIn(0f, 1f)
-                val grain = (0.5f + 0.5f * fbm3D(px * 24f, py * 24f, pz * 24f, 3, 2287)).coerceIn(0f, 1f)
+                val albedoBright = (0.76f - basalt * 0.62f - valles * 0.36f + windStreaks).coerceIn(0.05f, 0.98f)
+                val scarpDetail = (ridges + valles * 0.8f + olympus * 0.7f + abs(craterElev) * 0.4f).coerceIn(0f, 1f)
+                val grain = (0.5f + 0.5f * fbm3D(px * 28f, py * 28f, pz * 28f, 3, 2287)).coerceIn(0f, 1f)
 
                 rgba[ptr++] = toByte(elev)
                 rgba[ptr++] = toByte(albedoBright)
@@ -777,13 +816,13 @@ object ProceduralTextureBaker {
     }
 
     /**
-     * Generates a 1024x512 equirectangular Lunar nearside/farside maria & crater map:
+     * Generates a 2048x1024 equirectangular Lunar nearside/farside maria & crater map:
      * R = lunar elevation (low basalt maria basins vs tall cratered highlands)
      * G = maria vs highland albedo (0 = dark basaltic maria, 1 = bright anorthositic highlands & ejecta)
-     * B = ray-crater ejecta brightness (Tycho, Copernicus, Kepler, Aristarchus)
+     * B = ray-crater ejecta brightness (Tycho, Copernicus, Kepler, Aristarchus, Proclus)
      * A = fine crater/regolith grain
      */
-    fun bakeMoonMariaTopo(width: Int = 1024, height: Int = 512): ByteArray {
+    fun bakeMoonMariaTopo(width: Int = 2048, height: Int = 1024): ByteArray {
         val rgba = ByteArray(width * height * 4)
         var ptr = 0
 
@@ -801,18 +840,22 @@ object ProceduralTextureBaker {
             LunarMare(-21.3f, -16.6f, 11f, 12f, 0f, 0.80f),  // Mare Nubium
             LunarMare(-24.4f, -38.6f, 8.5f, 9f, 0f, 0.84f),  // Mare Humorum
             LunarMare(44f, 44f, 12f, 28f, 0f, 0.65f),        // Mare Frigoris
-            LunarMare(-53f, -169f, 24f, 32f, 0f, 0.42f)      // South Pole-Aitken Basin (farside low/darkish)
+            LunarMare(13.5f, 3.6f, 5.2f, 6.0f, 0f, 0.76f),   // Mare Vaporum
+            LunarMare(-19.4f, -92.8f, 8.5f, 8.5f, 0f, 0.88f),// Mare Orientale inner ring
+            LunarMare(27.3f, 147.9f, 6.0f, 6.5f, 0f, 0.82f), // Mare Moscoviense
+            LunarMare(-53f, -169f, 24f, 32f, 0f, 0.42f)      // South Pole-Aitken Basin
         )
 
         val rayCraters = listOf(
             Triple(-43.3f, -11.4f, 1.0f), // Tycho
-            Triple(9.6f, -20.1f, 0.88f),  // Copernicus
-            Triple(8.1f, -38.0f, 0.65f),  // Kepler
-            Triple(23.7f, -47.4f, 0.72f)  // Aristarchus
+            Triple(9.6f, -20.1f, 0.90f),  // Copernicus
+            Triple(8.1f, -38.0f, 0.66f),  // Kepler
+            Triple(23.7f, -47.4f, 0.74f), // Aristarchus
+            Triple(16.1f, 46.9f, 0.56f)   // Proclus
         )
 
-        // Deterministic background crater centers on unit sphere
-        val cCount = 96
+        // Deterministic multi-scale crater centers on unit sphere
+        val cCount = 170
         val cVec = Array(cCount) { idx ->
             val u = hash3(idx, 1, 7, 3001)
             val v = hash3(idx, 2, 11, 3011)
@@ -820,7 +863,7 @@ object ProceduralTextureBaker {
             val lon = v * 360f - 180f
             sphereVecFromLatLon(lat, lon)
         }
-        val cRad = FloatArray(cCount) { idx -> 0.035f + hash3(idx, 5, 17, 3023).pow(2f) * 0.14f }
+        val cRad = FloatArray(cCount) { idx -> 0.022f + hash3(idx, 5, 17, 3023).pow(2.2f) * 0.13f }
 
         for (y in 0 until height) {
             val latDeg = 90f - ((y + 0.5f) / height) * 180f
@@ -835,7 +878,7 @@ object ProceduralTextureBaker {
                 val py = sinLat
                 val pz = -cosLat * sin(lonRad)
 
-                val wNoise = fbm3D(px * 4.2f, py * 4.2f, pz * 4.2f, 3, 3109) * 0.07f
+                val wNoise = fbm3D(px * 4.4f, py * 4.4f, pz * 4.4f, 3, 3109) * 0.07f
                 var mareMask = 0f
                 for (m in maria) {
                     mareMask = max(mareMask, sphericalGaussian(px + wNoise, py, pz - wNoise, m.lat, m.lon, m.rLat, m.rLon, m.rot, m.depth))
@@ -846,12 +889,13 @@ object ProceduralTextureBaker {
                 for (c in 0 until cCount) {
                     val cv = cVec[c]
                     val dotC = (px * cv[0] + py * cv[1] + pz * cv[2]).coerceIn(-1f, 1f)
-                    if (dotC < 0.90f) continue
+                    if (dotC < 0.91f) continue
                     val d = acos(dotC) / cRad[c]
                     if (d < 1.38f) {
-                        val bowl = -0.34f * (1f - smoothstep(0.20f, 0.90f, d))
-                        val rim = 0.30f * exp(-((d - 0.95f) * 6.5f).let { it * it })
-                        craterElev += (bowl + rim) * (1f - mareMask * 0.68f)
+                        val bowl = -0.35f * (1f - smoothstep(0.20f, 0.90f, d))
+                        val rim = 0.32f * exp(-((d - 0.95f) * 6.8f).let { it * it })
+                        val peak = if (cRad[c] > 0.075f) 0.14f * exp(-(d * 9f).let { it * it }) else 0f
+                        craterElev += (bowl + rim + peak) * (1f - mareMask * 0.68f)
                     }
                 }
 
@@ -865,19 +909,19 @@ object ProceduralTextureBaker {
                         val dirY = py - cv[1] * dotC
                         val dirZ = pz - cv[2] * dotC
                         val dirLen = sqrt(dirX * dirX + dirY * dirY + dirZ * dirZ).coerceAtLeast(1e-5f)
-                        val streak = 0.5f + 0.5f * noise3D(dirX / dirLen * 11f, dirY / dirLen * 11f, dirZ / dirLen * 11f, 3203)
-                        val centralGlow = exp(-angDist * 26f)
-                        val rayReach = exp(-angDist * 5.5f) * smoothstep(0.45f, 0.90f, streak)
-                        rays = max(rays, (centralGlow + rayReach * 0.78f) * strength)
+                        val streak = 0.5f + 0.5f * noise3D(dirX / dirLen * 13f, dirY / dirLen * 13f, dirZ / dirLen * 13f, 3203)
+                        val centralGlow = exp(-angDist * 28f)
+                        val rayReach = exp(-angDist * 5.6f) * smoothstep(0.45f, 0.90f, streak)
+                        rays = max(rays, (centralGlow + rayReach * 0.80f) * strength)
                     }
                 }
 
-                val highlandMacro = fbm3D(px * 5.0f, py * 5.0f, pz * 5.0f, 4, 3251) * 0.16f
+                val highlandMacro = fbm3D(px * 5.2f, py * 5.2f, pz * 5.2f, 4, 3251) * 0.16f
                 val elev = (0.58f - mareMask * 0.34f + highlandMacro * (1f - mareMask * 0.6f) + craterElev)
                     .coerceIn(0.02f, 0.99f)
-                val albedo = (0.80f - mareMask * 0.54f + rays * 0.32f + highlandMacro * 0.25f)
+                val albedo = (0.80f - mareMask * 0.54f + rays * 0.34f + highlandMacro * 0.25f)
                     .coerceIn(0.12f, 0.99f)
-                val grain = (0.5f + 0.5f * fbm3D(px * 26f, py * 26f, pz * 26f, 3, 3307)).coerceIn(0f, 1f)
+                val grain = (0.5f + 0.5f * fbm3D(px * 30f, py * 30f, pz * 30f, 3, 3307)).coerceIn(0f, 1f)
 
                 rgba[ptr++] = toByte(elev)
                 rgba[ptr++] = toByte(albedo)
@@ -911,9 +955,9 @@ object ProceduralTextureBaker {
         saveKtx("planet_clouds.ktx", 1024, 1024, bakePlanetClouds(1024))
         saveKtx("planet_rings.ktx", 1024, 128, bakePlanetRings(1024, 128))
         saveKtx("star_corona_psf.ktx", 512, 512, bakeStarCoronaPsf(512))
-        saveKtx("earth_geophy_map.ktx", 1024, 512, bakeEarthGeophyMap(1024, 512))
-        saveKtx("mars_albedo_topo.ktx", 1024, 512, bakeMarsAlbedoTopo(1024, 512))
-        saveKtx("moon_maria_topo.ktx", 1024, 512, bakeMoonMariaTopo(1024, 512))
+        saveKtx("earth_geophy_map.ktx", 2048, 1024, bakeEarthGeophyMap(2048, 1024))
+        saveKtx("mars_albedo_topo.ktx", 2048, 1024, bakeMarsAlbedoTopo(2048, 1024))
+        saveKtx("moon_maria_topo.ktx", 2048, 1024, bakeMoonMariaTopo(2048, 1024))
 
         saveLut("blackhole_lensing.bin", LookupTableGenerator.generateBlackHoleLensingLut())
         saveLut("atmo_optical_depth.bin", LookupTableGenerator.generateAtmosphereOpticalLut())

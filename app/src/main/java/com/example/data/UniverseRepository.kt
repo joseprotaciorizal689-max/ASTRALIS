@@ -37,7 +37,7 @@ class UniverseRepository(
     companion object {
         private const val PREFS_CATALOG_META = "astralis_catalog_meta"
         private const val KEY_CATALOG_REVISION = "catalog_revision"
-        private const val CURRENT_CATALOG_REVISION = 4
+        private const val CURRENT_CATALOG_REVISION = 5
     }
 
     suspend fun ensureSeeded() = withContext(Dispatchers.IO) {

@@ -227,8 +227,8 @@ object ProceduralUniverseGenerator {
             val s = splitMix64(seed + i * 31337L)
             val ra = rand01(s + 1) * 360.0
             val dec = Math.toDegrees(kotlin.math.asin(2.0 * rand01(s + 2) - 1.0))
-            // Distribute across 40 Mly to 8 Gly along filament-clustered shells
-            val distMly = 45.0 * (1.0 + rand01(s + 3) * 160.0)
+            // Distribute strictly beyond 1.5 Gly (1.5..8.0 Gly) so real nearby superclusters stay uncluttered
+            val distMly = 1500.0 + rand01(s + 3) * 6500.0
             val distLy = distMly * 1_000_000.0
             val styles = listOf(
                 VisualStyle.GALAXY_SPIRAL,

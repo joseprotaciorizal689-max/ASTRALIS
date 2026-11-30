@@ -399,11 +399,13 @@ object ShaderSources {
                 // Snow-capped high mountain ranges (Himalayas, Andes, Alps) & polar glaciation
                 iceMask = max(iceMask, smoothstep(0.54, 0.80, elevRaw + geo.b * 0.24) * landBlend * 0.85);
 
-                // Ocean bathymetry (geo.r in [0..0.50] maps deep abyss -> coastal shelf)
+                // Ocean bathymetry (geo.r in [0..0.50] maps deep abyss -> coastal shelf + tropical turquoise shoals)
                 float shelf = clamp(geo.r / 0.50, 0.0, 1.0);
                 vec3 oceanCol = (uHasTexAssets > 0.5)
                     ? sampleBiomeLut(shelf * shelf, 0.0)
                     : mix(vec3(0.016, 0.052, 0.14), vec3(0.08, 0.34, 0.44), shelf);
+                float shoalMask = smoothstep(0.74, 0.98, shelf) * (1.0 - polarMask);
+                oceanCol = mix(oceanCol, vec3(0.06, 0.44, 0.50), shoalMask * 0.42);
 
                 // Tangent-space animated ocean micro-swell & physically plausible Fresnel + sun glint
                 vec3 oceanN = N;
@@ -419,8 +421,9 @@ object ShaderSources {
                     oceanN = normalize(N + rotOnly * (T * (w1 * waveAmp) + B * (w2 * waveAmp)));
                 }
                 float fresnelWater = 0.02 + 0.98 * pow(max(1.0 - max(dot(oceanN, V), 0.0), 1e-4), 5.0);
-                float sunGlint = pow(max(dot(oceanN, H), 1e-4), 96.0) * 0.92;
-                float oceanSpec = (sunGlint + fresnelWater * 0.18) * (1.0 - landBlend) * (1.0 - iceMask);
+                float sunGlint = pow(max(dot(oceanN, H), 1e-4), 110.0) * 0.96;
+                float waterMask = (1.0 - smoothstep(0.02, 0.20, landBlend)) * (1.0 - iceMask);
+                float oceanSpec = (sunGlint + fresnelWater * 0.16) * waterMask;
 
                 // Realistic continental biomes: geo.g = humidity (0=arid..1=rainforest), geo.b = mountain relief
                 float mtnRelief = geo.b;
@@ -541,24 +544,34 @@ object ShaderSources {
                 albedo = mix(beltBrown, midOchre, smoothstep(0.08, 0.52, bandTone));
                 albedo = mix(albedo, zoneCream, smoothstep(0.48, 0.92, bandTone));
 
-                // Bluish-grey polar haze hoods above +/-60 deg latitude
+                // Bluish-grey polar haze hoods above +/-60 deg latitude & EZ festoons
                 float polarHood = smoothstep(0.68, 0.95, abs(lat));
                 albedo = mix(albedo, vec3(0.44, 0.42, 0.40), polarHood * 0.72);
+                float ezBorder = exp(-pow((lat - 0.11) * 15.0, 2.0));
+                float festoonPlume = smoothstep(0.28, 0.65, sin(atan(p.z, p.x) * 9.0 + turb * 2.5));
+                albedo = mix(albedo, vec3(0.56, 0.62, 0.70), ezBorder * festoonPlume * 0.34);
 
-                // Great Red Spot at ~22 deg south (p.y ~ -0.37)
+                // Great Red Spot at ~22 deg south (p.y ~ -0.37) with cream collar & southern white ovals
                 vec3 grsCenter = normalize(vec3(0.80, -0.37, 0.46));
                 vec3 grsDelta = p - grsCenter;
                 float dGrs = length(vec3(grsDelta.x, grsDelta.y * 1.85, grsDelta.z));
-                float grsOuter = 1.0 - smoothstep(0.08, 0.20, dGrs + turb * 0.018);
-                float grsCore = 1.0 - smoothstep(0.02, 0.10, dGrs);
-                float grsSwirl = 0.5 + 0.5 * sin(dGrs * 75.0 + atan(grsDelta.y, grsDelta.x) * 2.0);
-                vec3 grsCol = mix(vec3(0.76, 0.35, 0.21), vec3(0.86, 0.48, 0.30), grsCore * 0.55 + grsSwirl * 0.22);
-                albedo = mix(albedo, grsCol, grsOuter * 0.92);
+                float grsCollar = exp(-pow((dGrs - 0.19) * 16.0, 2.0));
+                albedo = mix(albedo, vec3(0.90, 0.85, 0.76), grsCollar * 0.45);
+                float grsOuter = 1.0 - smoothstep(0.08, 0.19, dGrs + turb * 0.015);
+                float grsRing = exp(-pow((dGrs - 0.105) * 26.0, 2.0));
+                float grsCore = 1.0 - smoothstep(0.02, 0.075, dGrs);
+                float grsSwirl = 0.5 + 0.5 * sin(dGrs * 82.0 + atan(grsDelta.y, grsDelta.x) * 2.0);
+                vec3 grsCol = mix(vec3(0.75, 0.33, 0.20), vec3(0.87, 0.49, 0.31), grsRing * 0.55 + grsSwirl * 0.20);
+                grsCol = mix(grsCol, vec3(0.68, 0.26, 0.16), grsCore * 0.48);
+                albedo = mix(albedo, grsCol, grsOuter * 0.94);
+
+                float ovalBA = exp(-pow(length((p - normalize(vec3(-0.62, -0.51, 0.59))) * vec3(1.0, 1.8, 1.0)) * 16.0, 2.0));
+                albedo = mix(albedo, vec3(0.92, 0.88, 0.80), ovalBA * 0.65);
 
                 limbDarkening = mix(0.70, 1.04, pow(max(dot(N, V), 1e-4), 0.24));
             } else if (uBodyIdentity == 5) {
                 // =========================================================
-                // SATURN: Silky Golden-Butterscotch Bands & Olive Polar Hood
+                // SATURN: Silky Golden-Butterscotch Bands & North Polar Hexagon
                 // =========================================================
                 float flow = uTime * 0.0028;
                 vec3 jetP = vec3(p.x * 1.8 + flow, p.y * 14.0, p.z * 1.8);
@@ -569,8 +582,14 @@ object ShaderSources {
                 albedo = (uHasTexAssets > 0.5)
                     ? sampleBiomeLut(idx, 6.0)
                     : mix(vec3(0.64, 0.56, 0.40), vec3(0.88, 0.82, 0.66), idx);
-                float polarHex = smoothstep(0.72, 0.96, abs(p.y));
-                albedo = mix(albedo, vec3(0.46, 0.50, 0.45), polarHex * 0.65);
+                float rPolar = length(p.xz);
+                float hexWave = sin(atan(p.z, p.x) * 6.0 + snoise(p * 11.0) * 0.16) * 0.028;
+                float hexInterior = (p.y > 0.86) ? (1.0 - smoothstep(0.32, 0.39, rPolar + hexWave)) : 0.0;
+                float hexEdge = (p.y > 0.86) ? exp(-pow((rPolar + hexWave - 0.36) * 28.0, 2.0)) : 0.0;
+                float polarHood = smoothstep(0.72, 0.94, abs(p.y));
+                albedo = mix(albedo, vec3(0.46, 0.50, 0.45), polarHood * 0.58);
+                albedo = mix(albedo, vec3(0.34, 0.40, 0.36), hexInterior * 0.72);
+                albedo = mix(albedo, vec3(0.60, 0.64, 0.54), hexEdge * 0.45);
                 limbDarkening = mix(0.74, 1.03, pow(max(dot(N, V), 1e-4), 0.22));
             } else if (uBodyIdentity == 6) {
                 // =========================================================
@@ -591,54 +610,69 @@ object ShaderSources {
                 vec3 jetP = vec3(p.x * 2.4 + flow, p.y * 11.0, p.z * 2.4);
                 float turb = (effectiveLod >= 2) ? fbm3(jetP) : fbm2(jetP);
                 float band = smoothstep(0.18, 0.85, 0.5 + 0.5 * sin(p.y * 16.0 + turb * 2.1));
-                vec3 deepCobalt = vec3(0.14, 0.29, 0.68);
-                vec3 azureBelt = vec3(0.24, 0.46, 0.82);
+                vec3 deepCobalt = vec3(0.13, 0.28, 0.68);
+                vec3 azureBelt = vec3(0.24, 0.47, 0.84);
                 albedo = mix(deepCobalt, azureBelt, band);
 
                 vec3 gdsCenter = normalize(vec3(0.74, -0.34, 0.58));
-                float dGds = length((p - gdsCenter) * vec3(1.0, 1.8, 1.0));
-                float gds = 1.0 - smoothstep(0.06, 0.17, dGds + turb * 0.015);
-                albedo = mix(albedo, vec3(0.08, 0.16, 0.44), gds * 0.78);
+                float dGds = length((p - gdsCenter) * vec3(1.0, 1.85, 1.0));
+                float gds = 1.0 - smoothstep(0.055, 0.16, dGds + turb * 0.012);
+                albedo = mix(albedo, vec3(0.07, 0.14, 0.42), gds * 0.84);
 
+                float companionCirrus = exp(-pow(length((p - normalize(gdsCenter + vec3(-0.04, 0.09, 0.03))) * vec3(1.1, 2.8, 1.0)) * 13.0, 2.0));
                 float cirrus = smoothstep(0.32, 0.56, fbm2(vec3(p.x * 2.8 + flow * 1.3, p.y * 18.0, p.z * 2.8) + vec3(turb * 0.7)));
-                albedo = mix(albedo, vec3(0.84, 0.92, 0.99), cirrus * 0.56);
+                albedo = mix(albedo, vec3(0.86, 0.93, 1.0), clamp(cirrus * 0.52 + companionCirrus * 0.72, 0.0, 0.85));
                 limbDarkening = mix(0.72, 1.04, pow(max(dot(N, V), 1e-4), 0.24));
             } else if (uBodyIdentity == 8) {
                 // =========================================================
-                // PLUTO: Tombaugh Regio Nitrogen-Ice Heart & Tholin Terrain
+                // PLUTO: Bilobed Tombaugh Regio (Sputnik Planitia) & Cthulhu Macula
                 // =========================================================
-                float n = fbm2(p * 3.6 + seedOffset);
-                vec3 sputnik = normalize(vec3(0.84, 0.16, 0.52));
-                float dHeart = length((p - sputnik) * vec3(1.0, 1.25, 1.0));
-                float heartMask = 1.0 - smoothstep(0.24, 0.44, dHeart + snoise(p * 4.5) * 0.08);
-                vec3 tholin = mix(vec3(0.30, 0.19, 0.15), vec3(0.62, 0.48, 0.40), smoothstep(-0.2, 0.45, n));
-                albedo = mix(tholin, vec3(0.88, 0.85, 0.80), heartMask);
+                float n = fbm2(p * 3.8 + seedOffset);
+                vec3 sputnikWest = normalize(vec3(0.84, 0.15, 0.52));
+                vec3 tombaughEast = normalize(vec3(0.72, 0.20, 0.66));
+                float dWest = length((p - sputnikWest) * vec3(1.0, 1.25, 1.15));
+                float dEast = length((p - tombaughEast) * vec3(1.25, 1.15, 1.0));
+                float sputnikMask = 1.0 - smoothstep(0.18, 0.30, dWest + snoise(p * 5.0) * 0.04);
+                float eastLobe = 1.0 - smoothstep(0.16, 0.32, dEast + snoise(p * 6.5) * 0.06);
+                float cthulhuBand = exp(-pow((p.y + 0.16) * 4.8, 2.0)) * smoothstep(-0.15, 0.35, snoise(p * 3.0 + seedOffset)) * (1.0 - sputnikMask);
+                vec3 tholin = mix(vec3(0.34, 0.22, 0.17), vec3(0.65, 0.52, 0.44), smoothstep(-0.2, 0.45, n));
+                tholin = mix(tholin, vec3(0.20, 0.10, 0.08), cthulhuBand * 0.78);
+                albedo = mix(tholin, vec3(0.82, 0.78, 0.72), eastLobe * 0.82);
+                albedo = mix(albedo, vec3(0.92, 0.89, 0.84), sputnikMask);
                 if (effectiveLod >= 2 && uCamDistRatio < 8.5) {
-                    bumpNdotl = dot(computeFastBumpNormal(p, p, N, seedOffset, 1.0, 0.046, effectiveLod), L);
+                    bumpNdotl = dot(computeFastBumpNormal(p, p, N, seedOffset, 1.0 - sputnikMask * 0.7, 0.048, effectiveLod), L);
                 }
             } else if (uBodyIdentity == 9) {
                 // =========================================================
-                // EUROPA: Fractured Water-Ice Shell & Reddish Lineae Ridges
+                // EUROPA: Fractured Water-Ice Shell, Double-Ridge Lineae & Chaos
                 // =========================================================
-                float chaos = fbm2(p * 4.2 + seedOffset);
-                float lineae1 = 1.0 - smoothstep(0.0, 0.045, abs(snoise(p * 11.0 + vec3(chaos * 0.6))));
-                float lineae2 = 1.0 - smoothstep(0.0, 0.04, abs(snoise(p * 19.0 - seedOffset)));
-                vec3 iceShell = mix(vec3(0.76, 0.75, 0.72), vec3(0.88, 0.87, 0.85), smoothstep(-0.2, 0.4, chaos));
-                albedo = mix(iceShell, vec3(0.56, 0.36, 0.25), clamp(lineae1 * 0.55 + lineae2 * 0.40, 0.0, 0.72));
+                float chaos = fbm2(p * 4.4 + seedOffset);
+                float chaosPatch = smoothstep(0.28, 0.56, chaos);
+                float lineae1 = 1.0 - smoothstep(0.0, 0.038, abs(snoise(p * 12.0 + vec3(chaos * 0.6))));
+                float lineae2 = 1.0 - smoothstep(0.0, 0.034, abs(snoise(p * 20.0 - seedOffset)));
+                float lineae3 = 1.0 - smoothstep(0.0, 0.028, abs(snoise(p * 29.0 + seedOffset * 0.5)));
+                vec3 iceShell = mix(vec3(0.76, 0.75, 0.72), vec3(0.90, 0.89, 0.86), smoothstep(-0.2, 0.4, chaos));
+                albedo = mix(iceShell, vec3(0.64, 0.48, 0.37), chaosPatch * 0.42);
+                albedo = mix(albedo, vec3(0.55, 0.34, 0.23), clamp(lineae1 * 0.55 + lineae2 * 0.42 + lineae3 * 0.28, 0.0, 0.78));
+                specular = pow(max(dot(N, H), 1e-4), 36.0) * 0.16 * (1.0 - chaosPatch * 0.6);
                 if (effectiveLod >= 2 && uCamDistRatio < 8.5) {
-                    bumpNdotl = dot(computeFastBumpNormal(p, p, N, seedOffset, 1.0, 0.040, effectiveLod), L);
+                    bumpNdotl = dot(computeFastBumpNormal(p, p, N, seedOffset, 1.0, 0.044, effectiveLod), L);
                 }
             } else if (uBodyIdentity == 10) {
                 // =========================================================
-                // IO: Sulfurous Plains, Dark Silicate Calderas & Lava Hotspots
+                // IO: Sulfurous Plains, Pele Red Ring, Calderas & Lava Hotspots
                 // =========================================================
-                float sulfur = fbm3(p * 3.8 + seedOffset);
+                float sulfur = fbm3(p * 4.0 + seedOffset);
                 float caldera = smoothstep(0.48, 0.72, snoise(p * 9.5 + seedOffset));
                 float hotspot = smoothstep(0.70, 0.84, snoise(p * 16.0 - seedOffset));
-                vec3 yellowPlains = mix(vec3(0.82, 0.68, 0.26), vec3(0.92, 0.86, 0.54), smoothstep(-0.2, 0.4, sulfur));
+                vec3 peleCenter = normalize(vec3(0.66, -0.31, 0.68));
+                float dPele = length(p - peleCenter);
+                float peleRing = exp(-pow((dPele - 0.16) * 20.0, 2.0));
+                vec3 yellowPlains = mix(vec3(0.84, 0.70, 0.26), vec3(0.93, 0.87, 0.54), smoothstep(-0.2, 0.4, sulfur));
                 albedo = mix(yellowPlains, vec3(0.68, 0.34, 0.16), smoothstep(0.25, 0.55, sulfur) * 0.48);
-                albedo = mix(albedo, vec3(0.14, 0.11, 0.10), caldera * 0.72);
-                nightEmissive = vec3(1.25, 0.42, 0.06) * hotspot * caldera * 1.4;
+                albedo = mix(albedo, vec3(0.74, 0.24, 0.12), peleRing * 0.70);
+                albedo = mix(albedo, vec3(0.14, 0.11, 0.10), caldera * 0.76);
+                nightEmissive = vec3(1.30, 0.44, 0.06) * hotspot * caldera * 1.45;
             } else if (uBodyIdentity == 11 || uBodyIdentity == 13) {
                 // =========================================================
                 // TITAN (11) & VENUS (13): Thick Haze & Super-Rotating Chevrons
@@ -809,7 +843,16 @@ object ShaderSources {
                 }
             }
 
-            mediump float terrainDay = smoothstep(-0.15, 0.25, mix(ndotl, bumpNdotl, 0.68));
+            mediump float rawNdotL = mix(ndotl, bumpNdotl, 0.68);
+            mediump float terrainDay = smoothstep(-0.15, 0.25, rawNdotL);
+            mediump float isRegolith = (uBodyIdentity == 2 || uBodyIdentity == 12 || uBodyIdentity == 8 || uStyle == 1) ? 1.0 : 0.0;
+            if (isRegolith > 0.5) {
+                mediump float ndv = max(dot(N, V), 0.05);
+                mediump float posNdl = max(rawNdotL, 0.0);
+                mediump float lommel = clamp((posNdl / max(posNdl + ndv, 0.14)) * 1.38, 0.0, 1.15);
+                mediump float oppSurge = 1.0 + 0.16 * pow(max(dot(V, L), 0.0), 6.0);
+                terrainDay = mix(terrainDay, clamp(lommel * smoothstep(-0.12, 0.14, rawNdotL) * oppSurge, 0.0, 1.12), 0.56);
+            }
             mediump float sunlit = terrainDay * (1.0 - cloudShadow) * ringShadow;
             mediump float fresnelLimb = pow(max(1.0 - max(dot(N, V), 0.0), 1e-4), 3.6);
 
@@ -923,17 +966,18 @@ object ShaderSources {
             }
 
             float ndotl = dot(N, L);
-            float day = smoothstep(-0.22, 0.28, ndotl) * ringShadow;
+            float day = smoothstep(-0.20, 0.30, ndotl) * ringShadow;
             float cs = (ndotl + 0.04) * 6.0;
             float sunset = exp(-(cs * cs)) * ringShadow;
             float silverLining = pow(max(dot(-V, L), 1e-4), 6.0) * 0.34 * (1.0 - density * 0.5) * ringShadow;
+            float cloudRelief = 0.86 + 0.22 * smoothstep(0.18, 0.78, density);
 
-            vec3 cloudCol = mix(vec3(0.88, 0.92, 0.97), vec3(1.0, 0.99, 0.98), day);
+            vec3 cloudCol = mix(vec3(0.86, 0.90, 0.96), vec3(1.0, 0.99, 0.98), day) * cloudRelief;
             cloudCol = mix(cloudCol, vec3(1.0, 0.58, 0.34), sunset * 0.58);
             cloudCol += uAtmoColor * 0.14 * (1.0 - abs(dot(N, V)));
-            cloudCol *= (0.03 + 0.98 * day + silverLining);
+            cloudCol *= (0.025 + 0.98 * day + silverLining);
 
-            float nightFade = mix(0.24, 0.84, day);
+            float nightFade = mix(0.22, 0.86, day);
             float alpha = clamp(density * nightFade, 0.0, 0.86);
             fragColor = vec4(cloudCol, alpha);
         }
@@ -1073,13 +1117,17 @@ object ShaderSources {
             mediump float edgeFade = smoothstep(0.0, 0.055, t) * (1.0 - smoothstep(0.91, 0.995, t));
 
             mediump float procDensity = (macroZones * ringlets * edgeFade + fRing) * (1.0 - cassini * 0.95) * (1.0 - encke * 0.82) * (1.0 - maxwell * 0.72);
+            if (uRingOpacity < 0.48) {
+                mediump float narrowBands = smoothstep(0.48, 0.90, 0.5 + 0.5 * sin(t * 280.0 + cos(t * 42.0) * 1.4));
+                procDensity *= mix(0.30, 1.35, narrowBands);
+            }
             mediump float warmthMix = sin(t * 25.0 + cos(t * 80.0) * 0.6) * 0.5 + 0.5;
             mediump float scatterWeight = 0.40;
 
             if (uHasRingTex > 0.5) {
                 float azim = fract(atan(vLocalWorldPos.z, vLocalWorldPos.x) * 0.15915494);
                 vec4 rt = texture(uPlanetRingsTex, vec2(clamp(t, 0.001, 0.999), azim));
-                procDensity = mix(procDensity, rt.a, 0.62);
+                procDensity = mix(procDensity, rt.a, (uRingOpacity < 0.48) ? 0.35 : 0.62);
                 warmthMix = mix(warmthMix, rt.g, 0.65);
                 scatterWeight = mix(0.32, 0.65, rt.b);
             }
@@ -1098,12 +1146,13 @@ object ShaderSources {
             }
 
             vec3 viewDir = normalize(vFragFromCam);
-            mediump float forwardScatter = pow(max(dot(viewDir, L), 1e-4), 4.0) * scatterWeight;
+            mediump float forwardScatter = pow(max(dot(viewDir, L), 1e-4), 5.0) * scatterWeight * 1.12;
+            mediump float backScatter = pow(max(dot(-viewDir, L), 1e-4), 4.0) * 0.22;
 
             mediump vec3 warmIce = uRingColor * vec3(1.06, 1.00, 0.92);
             mediump vec3 coolIce = uRingColor * vec3(0.84, 0.90, 1.03);
             mediump vec3 tint = mix(coolIce, warmIce, warmthMix);
-            mediump float lit = 0.04 + 0.96 * shadow * (1.0 + forwardScatter);
+            mediump float lit = 0.035 + 0.965 * shadow * (1.0 + forwardScatter + backScatter);
 
             fragColor = vec4(tint * lit, density);
         }
@@ -1328,16 +1377,24 @@ object ShaderSources {
                         bgCol = texture(uBgTex, clamp(unlensedUv, vec2(0.002), vec2(0.998))).rgb;
                     }
                 }
-                float ringGain = (uVariant == 0) ? 0.55 : (uVariant == 2) ? 2.15 : 1.75;
-                float photonRing = exp(-abs(minR - 1.52) * 15.0) * ringGain;
-                vec3 photonCol = (uVariant == 0) ? vec3(0.82, 0.88, 1.0) : vec3(1.0, 0.92, 0.78);
-                accumCol += transmittance * photonCol * photonRing * rimFeather;
+                float ringGain = (uVariant == 0) ? 0.58 : (uVariant == 2) ? 2.25 : 1.85;
+                float photonRing = exp(-abs(minR - 1.50) * 18.5) * ringGain;
+                float beamBias = 1.0;
+                if (uVariant != 0 && uDopplerEnabled > 0) {
+                    vec3 orbApprox = cross(uDiskNormal, normalize(pos));
+                    float bDot = dot(orbApprox, -rayDir);
+                    beamBias = clamp(1.0 + bDot * 0.42, 0.65, 1.48);
+                }
+                vec3 photonCol = (uVariant == 0)
+                    ? vec3(0.82, 0.88, 1.0)
+                    : mix(vec3(1.0, 0.90, 0.72), vec3(0.96, 0.98, 1.0), clamp((beamBias - 0.95) * 1.2, 0.0, 0.7));
+                accumCol += transmittance * photonCol * photonRing * beamBias * rimFeather;
                 if (uHasBgTex <= 0.5) {
                     outAlpha = clamp(((1.0 - transmittance) + photonRing) * rimFeather, 0.0, 1.0);
                 }
             } else {
-                float innerRim = exp(-abs(minR - 1.45) * 22.0) * ((uVariant == 0) ? 0.16 : 0.45);
-                accumCol += transmittance * vec3(1.0, 0.85, 0.65) * innerRim;
+                float innerRim = exp(-abs(minR - 1.44) * 24.0) * ((uVariant == 0) ? 0.14 : 0.42);
+                accumCol += transmittance * vec3(1.0, 0.86, 0.66) * innerRim;
             }
 
             vec3 finalCol = accumCol + bgCol * transmittance;
@@ -1429,7 +1486,7 @@ object ShaderSources {
         out vec2 vTexUv;
 
         void main() {
-            vColor = mix(vec3(1.0), aStarColor, 0.78);
+            vColor = mix(vec3(1.0), aStarColor, 0.88);
             vSize = aStarSize;
             float faintAtten = clamp(aStarSize / 2.15, 0.20, 1.40);
             vFlux = faintAtten * uStarBrightness;
@@ -1447,7 +1504,8 @@ object ShaderSources {
 
             vec3 pView = uViewRotMatrix * aStarPos;
             vec3 pUnit = pView / max(length(pView), 1e-4);
-            float zUnit = max(-pUnit.z, 0.04);
+            float zUnit = max(-pUnit.z, 0.12);
+            float grazingFade = smoothstep(0.05, 0.26, -pUnit.z);
             vec3 vUnit = uViewRotMatrix * uWorldVelDir;
 
             // Analytical perspective optical-flow derivative in NDC/px
@@ -1457,18 +1515,18 @@ object ShaderSources {
             ) * vec2(uProjScaleX, uProjScaleY) / (zUnit * zUnit);
 
             // Trailing tail points opposite to optical flow velocity
-            vec2 rawTailPx = -flowNdc * (uViewportSize * 0.5) * (uStreakAmount * 0.25);
-            float maxCapPx = min(uViewportSize.x, uViewportSize.y) * 0.26 * uStreakAmount;
+            vec2 rawTailPx = -flowNdc * (uViewportSize * 0.5) * (uStreakAmount * 0.20) * grazingFade;
+            float maxCapPx = min(uViewportSize.x, uViewportSize.y) * 0.20 * uStreakAmount;
             float rawLenPx = length(rawTailPx);
             float streakLenPx = (uStreakAmount > 0.002 && rawLenPx > 0.1)
                 ? min(rawLenPx, maxCapPx)
                 : 0.0;
 
-            float radiusPx = clamp(aStarSize * uPixelScale * 0.85, 1.4, 11.5);
-            float stretch = smoothstep(0.02, 0.14, uStreakAmount) * smoothstep(0.6, 8.0, streakLenPx);
-            // Slightly tighter cross-section at high speed for crisp needle-like warp lines
-            float halfWidthPx = radiusPx * mix(1.0, 0.62, stretch);
-            float padPx = halfWidthPx * 1.35;
+            float radiusPx = clamp(aStarSize * uPixelScale * 0.82, 1.35, 10.5);
+            float stretch = smoothstep(0.02, 0.15, uStreakAmount) * smoothstep(0.6, 8.0, streakLenPx);
+            // Tight sleek optical needle cross-section at high speed
+            float halfWidthPx = radiusPx * mix(1.0, 0.54, stretch);
+            float padPx = halfWidthPx * 1.28;
 
             vec2 dirAlong = (rawLenPx > 1e-3) ? (rawTailPx / rawLenPx) : vec2(0.0, 1.0);
             vec2 dirAcross = vec2(-dirAlong.y, dirAlong.x);
@@ -1513,35 +1571,36 @@ object ShaderSources {
             float t = (vStreakLenPx > 0.05) ? clamp(vLocalPx.x / vStreakLenPx, 0.0, 1.0) : 0.0;
             float segX = t * vStreakLenPx;
             float distPx = length(vLocalPx - vec2(segX, 0.0));
-            float localRad = max(vRadiusPx * mix(1.0, mix(1.0, 0.40, t), vStretch), 0.35);
+            float localRad = max(vRadiusPx * mix(1.0, mix(1.0, 0.34, t), vStretch), 0.32);
             float d = distPx / localRad;
-            if (d > 1.35) discard;
+            if (d > 1.25) discard;
+            float edgeFeather = smoothstep(1.25, 0.70, d);
 
-            float psfCore = exp(-d * d * 5.2);
-            float psfHalo = exp(-d * 2.8) * 0.24;
+            float psfCore = exp(-d * d * 4.4) * edgeFeather;
+            float psfHalo = exp(-d * 2.8) * 0.22 * edgeFeather;
             float spike = 0.0;
             if (vStretch < 0.85 && vSize > 3.7 && uBloomEnabled > 0.5) {
                 if (uHasStarTex > 0.5) {
                     vec4 psf = texture(uStarCoronaTex, vTexUv);
-                    psfCore = mix(psfCore, psf.g, 0.52 * (1.0 - vStretch));
-                    spike = psf.b * 0.34 * (1.0 - vStretch);
+                    psfCore = mix(psfCore, psf.g * edgeFeather, 0.52 * (1.0 - vStretch));
+                    spike = psf.b * 0.34 * (1.0 - vStretch) * edgeFeather;
                 } else {
                     vec2 c = vTexUv - vec2(0.5);
                     spike = (exp(-abs(c.x) * 32.0) + exp(-abs(c.y) * 32.0)) * max(1.0 - d, 0.0) * 0.22 * (1.0 - vStretch);
                 }
             }
 
-            // Smooth tapered tail envelope & head sparkle with energy conservation
-            float tailEnvelope = mix(1.0, (1.0 - t) * (1.0 - t * 0.35) * smoothstep(1.02, 0.85, t), vStretch);
-            float headHotspot = exp(-(vLocalPx.x * vLocalPx.x) / max(localRad * localRad * 2.2, 0.5) - d * d * 4.5) * 0.55 * vStretch;
-            float energyNorm = 1.0 / (1.0 + vStreakLenPx / 56.0);
+            // Smooth Gaussian-feathered tail envelope & authentic Planckian star color preservation
+            float tailEnvelope = mix(1.0, pow(max(1.0 - t, 0.0), 1.35) * smoothstep(1.02, 0.82, t), vStretch);
+            float headHotspot = exp(-(vLocalPx.x * vLocalPx.x) / max(localRad * localRad * 2.2, 0.5) - d * d * 4.2) * 0.48 * vStretch * edgeFeather;
+            float energyNorm = 1.0 / (1.0 + vStreakLenPx * 0.045);
 
-            float hdrGain = (vSize > 3.6 && uBloomEnabled > 0.5) ? 1.48 : 1.05;
-            float intensity = ((psfCore + psfHalo + spike) * tailEnvelope + headHotspot) * vFlux * hdrGain * mix(1.0, energyNorm, vStretch * 0.75);
+            float hdrGain = (vSize > 3.6 && uBloomEnabled > 0.5) ? 1.44 : 1.04;
+            float intensity = ((psfCore + psfHalo + spike) * tailEnvelope + headHotspot) * vFlux * hdrGain * mix(1.0, energyNorm, vStretch * 0.78);
             if (intensity < 0.004) discard;
 
-            vec3 warpTint = mix(vColor, vec3(0.82, 0.93, 1.0), vStretch * 0.32);
-            vec3 col = mix(warpTint, vec3(1.0), clamp(psfCore * 0.56 + headHotspot * 0.45, 0.0, 0.85));
+            vec3 warpTint = mix(vColor, vec3(0.88, 0.94, 1.0), vStretch * 0.09);
+            vec3 col = mix(warpTint, vec3(1.0), clamp(psfCore * 0.34 + headHotspot * 0.35, 0.0, 0.72));
             fragColor = vec4(col * intensity, clamp(intensity, 0.0, 1.0));
         }
     """
@@ -1774,6 +1833,27 @@ object ShaderSources {
                     vec3 h2Tint = vec3(1.0, 0.34, 0.66);
                     emitCol = mix(tailBlue, coreWarm, clamp((coreA + coreB) * 0.95, 0.0, 1.0));
                     emitCol = mix(emitCol, h2Tint, clamp(h2Knots * 0.85, 0.0, 0.85));
+                } else if (uDeepStyle == 10) {
+                    // Style 10: Cosmic Web Filament / Supercluster Sheet & Virialized NFW Cluster Halo
+                    float r = sqrt(r2);
+                    float sheetEnv = exp(-abs(p.y) * 2.4) * 0.72 + 0.28;
+                    float env = (1.0 - smoothstep(0.55, 0.98, r)) * sheetEnv;
+                    float web1 = ridgedFbm3(p * 2.4 + sOff);
+                    float web2 = useMultiOctave ? ridgedFbm3(p * 4.8 - sOff * 0.7) : web1;
+                    float filaments = pow(clamp(web1 * 0.68 + web2 * 0.32, 0.0, 1.0), 2.2);
+                    float clusterHalo = exp(-r * 3.8) * 0.55;
+                    emitDens = (filaments * 0.85 + clusterHalo) * env * 0.42;
+                    dustDens = 0.0;
+                    emitCol = mix(uPrimaryColor, uSecondaryColor, clamp(clusterHalo * 1.4, 0.0, 1.0));
+                } else if (uDeepStyle == 11) {
+                    // Style 11: Cosmic Void Underdensity (empty interior cavity framed by faint boundary walls)
+                    float r = sqrt(r2);
+                    float voidInterior = smoothstep(0.58, 0.82, r);
+                    float wallBand = exp(-pow((r - 0.86) * 8.0, 2.0)) * (1.0 - smoothstep(0.92, 0.99, r));
+                    float wallFilaments = 0.35 + 0.65 * ridgedFbm3(p * 3.2 + sOff);
+                    emitDens = wallBand * wallFilaments * voidInterior * 0.30;
+                    dustDens = 0.0;
+                    emitCol = mix(uPrimaryColor * 0.55, uSecondaryColor, wallFilaments * 0.75);
                 } else {
                     float r = sqrt(r2);
                     float env = 1.0 - smoothstep(0.42, 0.98, r);
@@ -1989,9 +2069,9 @@ object ShaderSources {
             col = clamp(col, vec3(0.0), vec3(32.0));
             vec3 exposed = col * max(uExposure, 0.05);
             float luma = dot(exposed, vec3(0.2126, 0.7152, 0.0722));
-            float excess = max(luma - 0.90, 0.0);
-            float knee = smoothstep(0.86, 1.12, luma);
-            vec3 bloomOut = exposed * (knee + excess * 0.42);
+            float excess = max(luma - 0.98, 0.0);
+            float knee = smoothstep(0.94, 1.22, luma);
+            vec3 bloomOut = exposed * (knee + excess * 0.40);
             fragColor = vec4(min(bloomOut, vec3(12.0)), 1.0);
         }
     """

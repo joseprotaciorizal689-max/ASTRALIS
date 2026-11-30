@@ -515,4 +515,114 @@ class AstralisCoreUnitTest {
             assertTrue("Open cluster instanced scale ($scale) must stay restrained (<= 0.015)", scale <= 0.015f)
         }
     }
+
+    @Test
+    fun cosmicWebBuilders_avoidSixSpokesAndKeepVoidsHollow() {
+        val filament = com.example.renderer.DeepSkyCloudFactory.buildForStyle(
+            style = com.example.core.astronomy.VisualStyle.COSMIC_FILAMENT,
+            primaryHex = 0x93C5FD,
+            secondaryHex = 0xFDE68A,
+            seed = 777L,
+            particleCount = 400
+        )
+        val filVerts = filament.snapshotData()
+        assertEquals(400, filament.vertexCount)
+        var nonZeroYCount = 0
+        for (i in 0 until filament.vertexCount) {
+            val y = filVerts[i * 8 + 1]
+            if (abs(y) > 0.08f) nonZeroYCount++
+        }
+        assertTrue("Cosmic filament must span 3D hierarchical network ($nonZeroYCount/400)", nonZeroYCount > 120)
+
+        val cosmicVoid = com.example.renderer.DeepSkyCloudFactory.buildForStyle(
+            style = com.example.core.astronomy.VisualStyle.COSMIC_VOID,
+            primaryHex = 0x60A5FA,
+            secondaryHex = 0x93C5FD,
+            seed = 888L,
+            particleCount = 400
+        )
+        val voidVerts = cosmicVoid.snapshotData()
+        var innerCount = 0
+        for (i in 0 until cosmicVoid.vertexCount) {
+            val x = voidVerts[i * 8]
+            val y = voidVerts[i * 8 + 1]
+            val z = voidVerts[i * 8 + 2]
+            val dist = kotlin.math.sqrt((x * x + y * y + z * z).toDouble())
+            if (dist < 0.65) innerCount++
+        }
+        assertTrue("Cosmic void interior must stay sparse (<15% inside r<0.65, got $innerCount/400)", innerCount < 60)
+    }
+
+    @Test
+    fun autoExposureController_trimsHighlightSpikeViaGChannel() {
+        val aeBaseline = com.example.renderer.AutoExposureController()
+        val aeBrightSpike = com.example.renderer.AutoExposureController()
+        val modBufNoSpike = ByteArray(64)
+        val modBufHighBrightFrac = ByteArray(64)
+        for (i in 0 until 16) {
+            modBufNoSpike[i * 4] = 85.toByte()
+            modBufNoSpike[i * 4 + 1] = 0
+            modBufHighBrightFrac[i * 4] = 85.toByte()
+            modBufHighBrightFrac[i * 4 + 1] = 255.toByte()
+        }
+        repeat(60) {
+            aeBaseline.updateFromRgba4x4(modBufNoSpike, dtSeconds = 0.04f, autoEnabled = true, manualEv = 0f, isFastTraveling = false)
+            aeBrightSpike.updateFromRgba4x4(modBufHighBrightFrac, dtSeconds = 0.04f, autoEnabled = true, manualEv = 0f, isFastTraveling = false)
+        }
+        assertTrue(
+            "High G-channel brightFrac (${aeBrightSpike.currentExposure}) must trim exposure below baseline (${aeBaseline.currentExposure})",
+            aeBrightSpike.currentExposure < aeBaseline.currentExposure * 0.85f
+        )
+    }
+
+    @Test
+    fun proceduralUniverse_deepCosmicWebStrictlyPastOnePointFiveGly() {
+        val nodes = ProceduralUniverseGenerator.generateDeepCosmicWeb(seed = 2026L, count = 24)
+        assertEquals(24, nodes.size)
+        for (node in nodes) {
+            assertTrue(
+                "Synthetic cosmic web node ${node.id} (${node.distanceFromEarthLy} ly) must sit >= 1.5 Gly",
+                node.distanceFromEarthLy >= 1.5e9
+            )
+            assertEquals(
+                com.example.core.astronomy.VisualizationType.PROCEDURAL_SIMULATION,
+                node.visualizationType
+            )
+        }
+    }
+
+    @Test
+    fun extendedCatalogJson_hasEnrichedProvenanceAndNewCosmicStructures() {
+        val candidates = listOf(
+            java.io.File("src/main/assets/catalog/extended_catalog.json"),
+            java.io.File("app/src/main/assets/catalog/extended_catalog.json")
+        )
+        val file = candidates.firstOrNull { it.exists() }
+        assertTrue("extended_catalog.json must exist in module assets", file != null)
+        val raw = file!!.readText(Charsets.UTF_8)
+        val idCount = Regex("\"id\"\\s*:").findAll(raw).count()
+        assertTrue("Expected at least 292 entries in extended_catalog.json (found $idCount)", idCount >= 292)
+        assertTrue(raw.contains("\"str_south_pole_wall\""))
+        assertTrue(raw.contains("\"str_sculptor_void\""))
+        assertTrue(raw.contains("\"str_hydra_centaurus\""))
+        assertTrue(raw.contains("\"visualizationType\""))
+        assertTrue(raw.contains("\"uncertaintyNote\""))
+    }
+
+    @Test
+    fun glslShaders_includeCosmicWebAndRegolithShading() {
+        val deepVol = com.example.renderer.ShaderSources.DEEP_SKY_VOL_FRAG
+        assertTrue(deepVol.contains("uDeepStyle == 10"))
+        assertTrue(deepVol.contains("uDeepStyle == 11"))
+
+        val planetFrag = com.example.renderer.ShaderSources.PLANET_FRAG
+        assertTrue(planetFrag.contains("isRegolith"))
+        assertTrue(planetFrag.contains("lommel"))
+        assertTrue(planetFrag.contains("sputnikMask"))
+        assertTrue(planetFrag.contains("hexInterior"))
+        assertTrue(planetFrag.contains("peleRing"))
+
+        val streakFrag = com.example.renderer.ShaderSources.STAR_STREAK_FRAG
+        assertTrue(streakFrag.contains("edgeFeather"))
+    }
 }
