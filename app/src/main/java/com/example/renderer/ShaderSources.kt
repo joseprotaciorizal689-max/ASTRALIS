@@ -211,7 +211,8 @@ object ShaderSources {
 
         // Seam-free equirectangular lookup across +/-180 deg meridian using minimum derivative gradient
         vec4 sampleEquirectSeamFree(sampler2D tex, vec3 p) {
-            float u = fract(-atan(p.z, p.x) * 0.15915494 + 0.5);
+            float az = (abs(p.x) + abs(p.z) > 1e-5) ? atan(p.z, p.x) : 0.0;
+            float u = fract(-az * 0.15915494 + 0.5);
             float v = clamp(0.5 - asin(clamp(p.y, -0.9995, 0.9995)) * 0.31830989, 0.001, 0.999);
             float uAlt = fract(u + 0.5);
             float duX = dFdx(u);
@@ -225,7 +226,8 @@ object ShaderSources {
 
         // Fast equirectangular elevation lookup without derivatives (for finite-difference bump normals)
         vec4 sampleEquirectLod0(sampler2D tex, vec3 p) {
-            float u = fract(-atan(p.z, p.x) * 0.15915494 + 0.5);
+            float az = (abs(p.x) + abs(p.z) > 1e-5) ? atan(p.z, p.x) : 0.0;
+            float u = fract(-az * 0.15915494 + 0.5);
             float v = clamp(0.5 - asin(clamp(p.y, -0.9995, 0.9995)) * 0.31830989, 0.001, 0.999);
             return textureLod(tex, vec2(u, v), 0.0);
         }
@@ -548,7 +550,8 @@ object ShaderSources {
                 float polarHood = smoothstep(0.68, 0.95, abs(lat));
                 albedo = mix(albedo, vec3(0.44, 0.42, 0.40), polarHood * 0.72);
                 float ezBorder = exp(-pow((lat - 0.11) * 15.0, 2.0));
-                float festoonPlume = smoothstep(0.28, 0.65, sin(atan(p.z, p.x) * 9.0 + turb * 2.5));
+                float pAz = (abs(p.x) + abs(p.z) > 1e-5) ? atan(p.z, p.x) : 0.0;
+                float festoonPlume = smoothstep(0.28, 0.65, sin(pAz * 9.0 + turb * 2.5));
                 albedo = mix(albedo, vec3(0.56, 0.62, 0.70), ezBorder * festoonPlume * 0.34);
 
                 // Great Red Spot at ~22 deg south (p.y ~ -0.37) with cream collar & southern white ovals
@@ -560,7 +563,8 @@ object ShaderSources {
                 float grsOuter = 1.0 - smoothstep(0.08, 0.19, dGrs + turb * 0.015);
                 float grsRing = exp(-pow((dGrs - 0.105) * 26.0, 2.0));
                 float grsCore = 1.0 - smoothstep(0.02, 0.075, dGrs);
-                float grsSwirl = 0.5 + 0.5 * sin(dGrs * 82.0 + atan(grsDelta.y, grsDelta.x) * 2.0);
+                float grsAz = (abs(grsDelta.x) + abs(grsDelta.y) > 1e-5) ? atan(grsDelta.y, grsDelta.x) : 0.0;
+                float grsSwirl = 0.5 + 0.5 * sin(dGrs * 82.0 + grsAz * 2.0);
                 vec3 grsCol = mix(vec3(0.75, 0.33, 0.20), vec3(0.87, 0.49, 0.31), grsRing * 0.55 + grsSwirl * 0.20);
                 grsCol = mix(grsCol, vec3(0.68, 0.26, 0.16), grsCore * 0.48);
                 albedo = mix(albedo, grsCol, grsOuter * 0.94);
@@ -583,7 +587,8 @@ object ShaderSources {
                     ? sampleBiomeLut(idx, 6.0)
                     : mix(vec3(0.64, 0.56, 0.40), vec3(0.88, 0.82, 0.66), idx);
                 float rPolar = length(p.xz);
-                float hexWave = sin(atan(p.z, p.x) * 6.0 + snoise(p * 11.0) * 0.16) * 0.028;
+                float pAz = (rPolar > 1e-5) ? atan(p.z, p.x) : 0.0;
+                float hexWave = sin(pAz * 6.0 + snoise(p * 11.0) * 0.16) * 0.028;
                 float hexInterior = (p.y > 0.86) ? (1.0 - smoothstep(0.32, 0.39, rPolar + hexWave)) : 0.0;
                 float hexEdge = (p.y > 0.86) ? exp(-pow((rPolar + hexWave - 0.36) * 28.0, 2.0)) : 0.0;
                 float polarHood = smoothstep(0.72, 0.94, abs(p.y));
@@ -1125,7 +1130,8 @@ object ShaderSources {
             mediump float scatterWeight = 0.40;
 
             if (uHasRingTex > 0.5) {
-                float azim = fract(atan(vLocalWorldPos.z, vLocalWorldPos.x) * 0.15915494);
+                float ringAz = (abs(vLocalWorldPos.x) + abs(vLocalWorldPos.z) > 1e-5) ? atan(vLocalWorldPos.z, vLocalWorldPos.x) : 0.0;
+                float azim = fract(ringAz * 0.15915494);
                 vec4 rt = texture(uPlanetRingsTex, vec2(clamp(t, 0.001, 0.999), azim));
                 procDensity = mix(procDensity, rt.a, (uRingOpacity < 0.48) ? 0.35 : 0.62);
                 warmthMix = mix(warmthMix, rt.g, 0.65);
@@ -1217,7 +1223,7 @@ object ShaderSources {
 
             float px = dot(pHit, uDiskRight);
             float pz = dot(pHit, uDiskFwd);
-            float phi = atan(pz, px);
+            float phi = (abs(px) + abs(pz) > 1e-5) ? atan(pz, px) : 0.0;
             float spinRate = (uVariant == 2) ? 5.2 : 6.4;
             float keplerOmega = spinRate / pow(max(diskR, 1.2), 1.35) - uTime * 0.72;
             float shearAngle = phi + keplerOmega;
@@ -1381,7 +1387,8 @@ object ShaderSources {
                 float photonRing = exp(-abs(minR - 1.50) * 18.5) * ringGain;
                 float beamBias = 1.0;
                 if (uVariant != 0 && uDopplerEnabled > 0) {
-                    vec3 orbApprox = cross(uDiskNormal, normalize(pos));
+                    vec3 safePosDir = (dot(pos, pos) > 1e-6) ? normalize(pos) : uDiskRight;
+                    vec3 orbApprox = cross(uDiskNormal, safePosDir);
                     float bDot = dot(orbApprox, -rayDir);
                     beamBias = clamp(1.0 + bDot * 0.42, 0.65, 1.48);
                 }
@@ -1693,7 +1700,7 @@ object ShaderSources {
                     float diskThick = mix(0.052, 0.025, smoothstep(0.1, 0.8, rCyl));
                     float diskEnv = exp(-abs(p.y) / diskThick) * exp(-rCyl * 1.80) * (1.0 - smoothstep(0.72, 0.98, rCyl));
 
-                    float phi = atan(p.z, p.x);
+                    float phi = (rCyl > 1e-5) ? atan(p.z, p.x) : 0.0;
                     float twist = 3.20 * log(rCyl + 0.09);
                     float spiralPhase = uArmCount * (phi - twist) + snoise(p * 3.1 + sOff) * 0.88;
                     float armWave = pow(max(0.5 + 0.5 * cos(spiralPhase), 1e-4), 2.5);
@@ -1802,7 +1809,7 @@ object ShaderSources {
                     float rBulge = length(vec3(p.x, p.y * 1.6, p.z));
                     float bulge = exp(-rBulge * 7.6) * 1.52;
                     float ringProfile = exp(-pow((rCyl - 0.62) * 8.6, 2.0)) * exp(-abs(p.y) / 0.030);
-                    float phi = atan(p.z, p.x);
+                    float phi = (rCyl > 1e-5) ? atan(p.z, p.x) : 0.0;
                     float spokes = pow(max(0.5 + 0.5 * cos(phi * 7.0 + snoise(p * 3.4 + sOff) * 1.1), 1e-4), 3.0)
                         * smoothstep(0.18, 0.34, rCyl) * (1.0 - smoothstep(0.56, 0.66, rCyl)) * exp(-abs(p.y) / 0.026);
                     float clump = useMultiOctave ? (0.60 + 0.40 * fbm2(p * 6.5 + sOff)) : (0.60 + 0.40 * snoise(p * 6.5 + sOff));

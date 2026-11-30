@@ -1,6 +1,7 @@
 package com.example.ui
 
 import androidx.activity.compose.BackHandler
+import java.util.Locale
 import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.animation.fadeIn
 import androidx.compose.animation.fadeOut
@@ -619,7 +620,7 @@ internal fun AutoExposureHudButton(
     exposureEv: Float,
     onClick: () -> Unit
 ) {
-    val evText = String.format("%+.1f EV", exposureEv)
+    val evText = String.format(Locale.US, "%+.1f EV", exposureEv)
     Surface(
         color = if (enabled) CyanTelemetry.copy(alpha = 0.22f) else CosmicPanel,
         shape = RoundedCornerShape(4.dp),

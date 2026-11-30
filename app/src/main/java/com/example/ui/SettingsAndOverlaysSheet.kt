@@ -1,6 +1,7 @@
 package com.example.ui
 
 import androidx.compose.foundation.BorderStroke
+import java.util.Locale
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.layout.Arrangement
@@ -197,19 +198,19 @@ private fun GraphicsTab(
         onChange = { onUpdateGraphics(gfx.copy(preset = QualityPreset.CUSTOM, starCountLimit = it.toInt())) }
     )
     SettingSliderRow(
-        label = "Starfield Brightness (${String.format("%.0f%%", gfx.starBrightness * 100f)})",
+        label = "Starfield Brightness (${String.format(Locale.US, "%.0f%%", gfx.starBrightness * 100f)})",
         value = gfx.starBrightness,
         range = 0.5f..1.6f,
         onChange = { onUpdateGraphics(gfx.copy(preset = QualityPreset.CUSTOM, starBrightness = it)) }
     )
     SettingSliderRow(
-        label = "Warp & Flight Star Streaks (${String.format("%.0f%%", gfx.starStreakIntensity * 100f)})",
+        label = "Warp & Flight Star Streaks (${String.format(Locale.US, "%.0f%%", gfx.starStreakIntensity * 100f)})",
         value = gfx.starStreakIntensity,
         range = 0.0f..1.5f,
         onChange = { onUpdateGraphics(gfx.copy(preset = QualityPreset.CUSTOM, starStreakIntensity = it)) }
     )
     SettingSliderRow(
-        label = "Render Resolution Scale (${String.format("%.0f%%", gfx.resolutionScale * 100f)})",
+        label = "Render Resolution Scale (${String.format(Locale.US, "%.0f%%", gfx.resolutionScale * 100f)})",
         value = gfx.resolutionScale,
         range = 0.60f..1.0f,
         onChange = { onUpdateGraphics(gfx.copy(preset = QualityPreset.CUSTOM, resolutionScale = it)) }
@@ -294,7 +295,7 @@ private fun GraphicsTab(
     )
     if (!gfx.autoExposureEnabled) {
         SettingSliderRow(
-            label = "Manual Exposure (${String.format("%+.1f EV", gfx.manualExposureEv)})",
+            label = "Manual Exposure (${String.format(Locale.US, "%+.1f EV", gfx.manualExposureEv)})",
             value = gfx.manualExposureEv,
             range = -2.0f..2.0f,
             onChange = { onUpdateGraphics(gfx.copy(autoExposureEnabled = false, manualExposureEv = it)) }
@@ -336,19 +337,19 @@ private fun ControlsTab(
     onUpdateControls: (ControlSettings) -> Unit
 ) {
     SettingSliderRow(
-        label = "Camera Look Sensitivity (${String.format("%.1fx", ctrl.cameraSensitivity)})",
+        label = "Camera Look Sensitivity (${String.format(Locale.US, "%.1fx", ctrl.cameraSensitivity)})",
         value = ctrl.cameraSensitivity,
         range = 0.3f..2.5f,
         onChange = { onUpdateControls(ctrl.copy(cameraSensitivity = it)) }
     )
     SettingSliderRow(
-        label = "Flight Thrust Sensitivity (${String.format("%.1fx", ctrl.movementSensitivity)})",
+        label = "Flight Thrust Sensitivity (${String.format(Locale.US, "%.1fx", ctrl.movementSensitivity)})",
         value = ctrl.movementSensitivity,
         range = 0.3f..2.5f,
         onChange = { onUpdateControls(ctrl.copy(movementSensitivity = it)) }
     )
     SettingSliderRow(
-        label = "Pinch Zoom Sensitivity (${String.format("%.1fx", ctrl.zoomSensitivity)})",
+        label = "Pinch Zoom Sensitivity (${String.format(Locale.US, "%.1fx", ctrl.zoomSensitivity)})",
         value = ctrl.zoomSensitivity,
         range = 0.3f..2.5f,
         onChange = { onUpdateControls(ctrl.copy(zoomSensitivity = it)) }

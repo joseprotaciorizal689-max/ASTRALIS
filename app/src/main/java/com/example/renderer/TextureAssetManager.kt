@@ -114,6 +114,9 @@ class TextureAssetManager(private val context: Context) {
 
             for ((slot, path) in lutSpecs) {
                 if (gen != preloadGeneration) return@Thread
+                while (gen == preloadGeneration && pendingUploads.size >= 3) {
+                    Thread.sleep(15)
+                }
                 val lut = runCatching {
                     context.assets.open(path).use { LookupTableGenerator.readLut(it) }
                 }.getOrNull()
@@ -126,6 +129,9 @@ class TextureAssetManager(private val context: Context) {
 
             for ((slot, path, wraps) in ktxSpecs) {
                 if (gen != preloadGeneration) return@Thread
+                while (gen == preloadGeneration && pendingUploads.size >= 3) {
+                    Thread.sleep(15)
+                }
                 val ktx = runCatching {
                     context.assets.open(path).use { Etc2KtxCodec.readKtx(it) }
                 }.getOrNull()
@@ -137,14 +143,15 @@ class TextureAssetManager(private val context: Context) {
             }
         }.apply {
             name = "AstralisAssetPreload"
+            priority = (Thread.NORM_PRIORITY - 1).coerceAtLeast(Thread.MIN_PRIORITY)
             isDaemon = true
             start()
         }
     }
 
     /**
-     * Fast GL initialization for Frame 1: detects GPU extensions, uploads the tiny 33 KB biome LUT,
-     * and kicks off off-thread preloading for all large KTX textures without blocking SurfaceSyncGroup.
+     * Fast GL initialization for Frame 1: detects GPU extensions and uploads the tiny 33 KB biome LUT
+     * without starting background asset I/O until Frame 2 so Frame 1 clears SurfaceSyncGroup immediately.
      */
     fun initCoreSync() {
         release()
@@ -153,7 +160,6 @@ class TextureAssetManager(private val context: Context) {
         preloadStarted.set(false)
         detectGpuCapabilities()
         planetBiomeLutTex = loadLutTexture("luts/planet_biome_lut.bin")
-        preloadAsync()
     }
 
     /**
@@ -248,9 +254,13 @@ class TextureAssetManager(private val context: Context) {
         repeatS: Boolean,
         repeatT: Boolean
     ): Int {
+        while (GLES30.glGetError() != GLES30.GL_NO_ERROR) {
+            // Clear stale errors
+        }
         val texIds = IntArray(1)
         GLES30.glGenTextures(1, texIds, 0)
         val texId = texIds[0]
+        if (texId == 0) return 0
         GLES30.glBindTexture(GLES30.GL_TEXTURE_2D, texId)
 
         val wrapS = if (repeatS) GLES30.GL_REPEAT else GLES30.GL_CLAMP_TO_EDGE
@@ -282,6 +292,13 @@ class TextureAssetManager(private val context: Context) {
                 mip.data.size,
                 buf
             )
+            val err = GLES30.glGetError()
+            if (err != GLES30.GL_NO_ERROR) {
+                Log.w("AstralisGL", "KTX upload failed at mip $level: 0x${err.toString(16)}")
+                GLES30.glBindTexture(GLES30.GL_TEXTURE_2D, 0)
+                GLES30.glDeleteTextures(1, intArrayOf(texId), 0)
+                return 0
+            }
         }
         GLES30.glBindTexture(GLES30.GL_TEXTURE_2D, 0)
         return texId
@@ -299,9 +316,13 @@ class TextureAssetManager(private val context: Context) {
     }
 
     private fun uploadLutData(lut: LookupTableGenerator.LutData): Int {
+        while (GLES30.glGetError() != GLES30.GL_NO_ERROR) {
+            // Clear stale errors
+        }
         val texIds = IntArray(1)
         GLES30.glGenTextures(1, texIds, 0)
         val texId = texIds[0]
+        if (texId == 0) return 0
         GLES30.glBindTexture(GLES30.GL_TEXTURE_2D, texId)
 
         GLES30.glTexParameteri(GLES30.GL_TEXTURE_2D, GLES30.GL_TEXTURE_WRAP_S, GLES30.GL_CLAMP_TO_EDGE)
@@ -337,7 +358,13 @@ class TextureAssetManager(private val context: Context) {
                 buf
             )
         }
+        val err = GLES30.glGetError()
         GLES30.glBindTexture(GLES30.GL_TEXTURE_2D, 0)
+        if (err != GLES30.GL_NO_ERROR) {
+            Log.w("AstralisGL", "LUT upload failed (${lut.width}x${lut.height} fmt=${lut.format}): 0x${err.toString(16)}")
+            GLES30.glDeleteTextures(1, intArrayOf(texId), 0)
+            return 0
+        }
         return texId
     }
 

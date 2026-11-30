@@ -16,9 +16,12 @@ class SphereMesh(stacks: Int = 48, slices: Int = 64) {
     val indexCount: Int
 
     init {
-        val vertices = ArrayList<Float>((stacks + 1) * (slices + 1) * 6)
-        val indices = ArrayList<Short>(stacks * slices * 6)
+        val vertexFloats = (stacks + 1) * (slices + 1) * 6
+        val vertices = FloatArray(vertexFloats)
+        val indexCountTotal = stacks * slices * 6
+        val indices = ShortArray(indexCountTotal)
 
+        var vPtr = 0
         for (i in 0..stacks) {
             val phi = PI * i / stacks
             val y = cos(phi).toFloat()
@@ -28,12 +31,17 @@ class SphereMesh(stacks: Int = 48, slices: Int = 64) {
                 val x = (sinPhi * cos(theta)).toFloat()
                 val z = (sinPhi * sin(theta)).toFloat()
                 // position
-                vertices.add(x); vertices.add(y); vertices.add(z)
+                vertices[vPtr++] = x
+                vertices[vPtr++] = y
+                vertices[vPtr++] = z
                 // normal
-                vertices.add(x); vertices.add(y); vertices.add(z)
+                vertices[vPtr++] = x
+                vertices[vPtr++] = y
+                vertices[vPtr++] = z
             }
         }
 
+        var iPtr = 0
         val row = slices + 1
         for (i in 0 until stacks) {
             for (j in 0 until slices) {
@@ -42,17 +50,21 @@ class SphereMesh(stacks: Int = 48, slices: Int = 64) {
                 val c = ((i + 1) * row + j + 1).toShort()
                 val d = (i * row + j + 1).toShort()
                 // Counter-clockwise outward winding: (d - a) x (b - a) points along outward normal
-                indices.add(a); indices.add(d); indices.add(b)
-                indices.add(d); indices.add(c); indices.add(b)
+                indices[iPtr++] = a
+                indices[iPtr++] = d
+                indices[iPtr++] = b
+                indices[iPtr++] = d
+                indices[iPtr++] = c
+                indices[iPtr++] = b
             }
         }
-        indexCount = indices.size
+        indexCount = indexCountTotal
 
         val vBuf = ByteBuffer.allocateDirect(vertices.size * 4).order(ByteOrder.nativeOrder()).asFloatBuffer()
-        vBuf.put(vertices.toFloatArray()).position(0)
+        vBuf.put(vertices).position(0)
 
         val iBuf = ByteBuffer.allocateDirect(indices.size * 2).order(ByteOrder.nativeOrder()).asShortBuffer()
-        iBuf.put(indices.toShortArray()).position(0)
+        iBuf.put(indices).position(0)
 
         GLES30.glGenVertexArrays(1, vao, 0)
         GLES30.glGenBuffers(1, vbo, 0)

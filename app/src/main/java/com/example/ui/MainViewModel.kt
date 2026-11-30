@@ -1,6 +1,7 @@
 package com.example.ui
 
 import android.app.Application
+import java.util.Locale
 import android.content.ContentValues
 import android.graphics.Bitmap
 import android.os.Build
@@ -277,7 +278,7 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
         val syntheticTarget = AstronomicalObject(
             id = "custom_coord_${raDeg.toInt()}_${decDeg.toInt()}",
             name = "Custom Coordinate",
-            catalogId = String.format("RA %.1f° Dec %.1f°", raDeg, decDeg),
+            catalogId = String.format(Locale.US, "RA %.1f° Dec %.1f°", raDeg, decDeg),
             type = ObjectType.COSMIC_STRUCTURE,
             subType = "User Waypoint",
             baseCoord = targetCoord,

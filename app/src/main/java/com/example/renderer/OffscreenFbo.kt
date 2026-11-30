@@ -54,6 +54,9 @@ class OffscreenFbo(private val label: String) {
 
     private fun allocate(w: Int, h: Int, withDepth: Boolean, useHalfFloat: Boolean): Boolean {
         release()
+        while (GLES30.glGetError() != GLES30.GL_NO_ERROR) {
+            // Drain any stale GL error before checking allocation
+        }
 
         val fbos = IntArray(1)
         val texs = IntArray(1)
@@ -61,6 +64,10 @@ class OffscreenFbo(private val label: String) {
         GLES30.glGenTextures(1, texs, 0)
         fboId = fbos[0]
         colorTexId = texs[0]
+        if (fboId == 0 || colorTexId == 0) {
+            release()
+            return false
+        }
 
         val internalFmt = if (useHalfFloat) GLES30.GL_RGBA16F else GLES30.GL_RGBA8
         val pixelType = if (useHalfFloat) GLES30.GL_HALF_FLOAT else GLES30.GL_UNSIGNED_BYTE
@@ -77,6 +84,13 @@ class OffscreenFbo(private val label: String) {
             pixelType,
             null
         )
+        val texErr = GLES30.glGetError()
+        if (texErr != GLES30.GL_NO_ERROR) {
+            Log.w("AstralisGL", "OffscreenFbo '$label' texImage2D error 0x${texErr.toString(16)} (${w}x$h halfFloat=$useHalfFloat)")
+            GLES30.glBindTexture(GLES30.GL_TEXTURE_2D, 0)
+            release()
+            return false
+        }
         GLES30.glTexParameteri(GLES30.GL_TEXTURE_2D, GLES30.GL_TEXTURE_MIN_FILTER, GLES30.GL_LINEAR)
         GLES30.glTexParameteri(GLES30.GL_TEXTURE_2D, GLES30.GL_TEXTURE_MAG_FILTER, GLES30.GL_LINEAR)
         GLES30.glTexParameteri(GLES30.GL_TEXTURE_2D, GLES30.GL_TEXTURE_WRAP_S, GLES30.GL_CLAMP_TO_EDGE)
@@ -98,6 +112,14 @@ class OffscreenFbo(private val label: String) {
             depthRboId = rbos[0]
             GLES30.glBindRenderbuffer(GLES30.GL_RENDERBUFFER, depthRboId)
             GLES30.glRenderbufferStorage(GLES30.GL_RENDERBUFFER, GLES30.GL_DEPTH_COMPONENT24, w, h)
+            val rboErr = GLES30.glGetError()
+            if (rboErr != GLES30.GL_NO_ERROR) {
+                Log.w("AstralisGL", "OffscreenFbo '$label' depth RBO error 0x${rboErr.toString(16)} (${w}x$h)")
+                GLES30.glBindRenderbuffer(GLES30.GL_RENDERBUFFER, 0)
+                GLES30.glBindFramebuffer(GLES30.GL_FRAMEBUFFER, 0)
+                release()
+                return false
+            }
             GLES30.glFramebufferRenderbuffer(
                 GLES30.GL_FRAMEBUFFER,
                 GLES30.GL_DEPTH_ATTACHMENT,

@@ -633,6 +633,25 @@ class AstralisCoreUnitTest {
         val windowBit = 0x0004
         val eglNone = 0x3038
         val eglSlow = 0x3050
+        val rgbBuffer = 0x308E
+        val luminanceBuffer = 0x308F
+        val fixedType = 0x333A
+        val floatType = 0x333B
+
+        // Tablet scenario: GPU exposes RGBA16F float, RGB10_A2, MSAA 4x, luminance, and ES2-only configs alongside R8G8B8A8 ES3
+        val tabletConfigs = listOf(
+            // RGBA16F floating-point config (must be rejected for window surface!)
+            com.example.renderer.EglConfigCandidate(16, 16, 16, 16, 24, 0, es2Bit or es3Bit, windowBit, eglNone, rgbBuffer, 0, 0, floatType),
+            // RGB10_A2 wider integer config
+            com.example.renderer.EglConfigCandidate(10, 10, 10, 2, 24, 8, es2Bit or es3Bit, windowBit, eglNone, rgbBuffer, 0, 0, fixedType),
+            // MSAA 4x RGBA8888 config
+            com.example.renderer.EglConfigCandidate(8, 8, 8, 8, 24, 8, es2Bit or es3Bit, windowBit, eglNone, rgbBuffer, 1, 4, fixedType),
+            // Luminance buffer config (must be rejected!)
+            com.example.renderer.EglConfigCandidate(8, 8, 8, 8, 24, 0, es2Bit or es3Bit, windowBit, eglNone, luminanceBuffer, 0, 0, fixedType),
+            // Standard hardware R8G8B8A8 ES3 single-sample config (must win!)
+            com.example.renderer.EglConfigCandidate(8, 8, 8, 8, 24, 8, es2Bit or es3Bit, windowBit, eglNone, rgbBuffer, 0, 0, fixedType)
+        )
+        assertEquals(4, com.example.renderer.EglConfigSelector.selectBestIndex(tabletConfigs))
 
         // Emulator scenario: no 24-bit depth available, only 16-bit depth RGBA8888 and RGB565
         val emulatorConfigs = listOf(

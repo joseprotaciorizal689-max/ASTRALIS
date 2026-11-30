@@ -159,11 +159,11 @@ class UniverseRenderer(
     private var cachedStarTotalCount = 0
 
     init {
-        texAssets.preloadAsync()
         Thread {
             skyStars = ProceduralUniverseGenerator.generateProceduralSkyStars(count = 6000)
         }.apply {
             name = "AstralisSkyStarGen"
+            priority = Thread.MIN_PRIORITY
             isDaemon = true
             start()
         }
@@ -328,6 +328,9 @@ class UniverseRenderer(
 
     override fun onDrawFrame(gl: GL10?) {
         frameNumber++
+        if (frameNumber == 2) {
+            texAssets.preloadAsync()
+        }
         if (frameNumber > 1) {
             texAssets.uploadNextPending(maxCount = 2)
             compileNextDeferredShader()
@@ -424,7 +427,10 @@ class UniverseRenderer(
                 distKm > obj.radiusKm * 5000.0 && obj.id != selectedObjectId
             ) continue
             // Exoplanets / Moons: cull only if extremely tiny far outside parent system
-            if ((obj.type == ObjectType.MOON || obj.type == ObjectType.ASTEROID || obj.type == ObjectType.COMET) &&
+            if ((obj.type == ObjectType.EXOPLANET ||
+                    obj.type == ObjectType.MOON ||
+                    obj.type == ObjectType.ASTEROID ||
+                    obj.type == ObjectType.COMET) &&
                 distKm > obj.radiusKm * 45_000.0 && obj.id != selectedObjectId
             ) continue
             if (obj.type == ObjectType.BLACK_HOLE || obj.type == ObjectType.QUASAR) hasBlackHoleVisible = true
@@ -458,8 +464,12 @@ class UniverseRenderer(
         val logProg = lumLogProg
         val downProg = lumDownProg
         if (frameNumber > 1 && wantsOffscreen && compositeProg?.isValid == true) {
-            val sceneW = (viewportW * resScale).toInt().coerceAtLeast(320)
-            val sceneH = (viewportH * resScale).toInt().coerceAtLeast(320)
+            val rawSceneW = (viewportW * resScale).toInt().coerceAtLeast(320)
+            val rawSceneH = (viewportH * resScale).toInt().coerceAtLeast(320)
+            val maxSceneDim = max(rawSceneW, rawSceneH)
+            val tabletCap = if (maxSceneDim > 1920) 1920f / maxSceneDim.toFloat() else 1f
+            val sceneW = (rawSceneW * tabletCap).toInt().coerceAtLeast(320)
+            val sceneH = (rawSceneH * tabletCap).toInt().coerceAtLeast(320)
             usingSceneFbo = sceneFbo.ensureSize(sceneW, sceneH, withDepth = true, preferHalfFloat = preferHdrFbo)
             if (usingSceneFbo && gfx.hdrBloomEnabled && brightProg?.isValid == true && blurProg?.isValid == true) {
                 val bloomW = (sceneW / 4).coerceAtLeast(1)
@@ -473,12 +483,13 @@ class UniverseRenderer(
                     lumFboB.ensureSize(4, 4, withDepth = false, preferHalfFloat = false)
             }
             if (usingSceneFbo && hasBlackHoleVisible) {
-                hasBgSnapshot = bgSnapshotFbo.ensureSize(
+                val bgOk = bgSnapshotFbo.ensureSize(
                     sceneW,
                     sceneH,
                     withDepth = false,
                     preferHalfFloat = sceneFbo.isHdrHalfFloat
                 )
+                hasBgSnapshot = bgOk && (bgSnapshotFbo.isHdrHalfFloat == sceneFbo.isHdrHalfFloat)
             }
         }
 
@@ -1533,8 +1544,8 @@ class UniverseRenderer(
 
         // 4. Planetary Rings Pass (Saturn, Uranus, Neptune, Jupiter, procedural ringed worlds)
         if (obj.hasRings) {
-            val rp = ringProg ?: GlProgram(ShaderSources.RING_VERT, ShaderSources.RING_FRAG).also { ringProg = it }
-            if (rp.use()) {
+            val rp = ringProg
+            if (rp != null && rp.use()) {
                 GLES30.glDisable(GLES30.GL_CULL_FACE)
                 GLES30.glDepthMask(false)
                 Matrix.setIdentityM(modelMatrix, 0)
@@ -1582,7 +1593,7 @@ class UniverseRenderer(
         renderRadius: Float,
         canSampleBg: Boolean
     ) {
-        val bhP = bhProg ?: GlProgram(ShaderSources.BLACKHOLE_VERT, ShaderSources.BLACKHOLE_FRAG).also { bhProg = it }
+        val bhP = bhProg ?: return
         if (!bhP.isValid) return
 
         var bgTexBound = false
