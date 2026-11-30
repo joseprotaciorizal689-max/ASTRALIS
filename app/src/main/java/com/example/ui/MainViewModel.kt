@@ -5,6 +5,7 @@ import android.content.ContentValues
 import android.graphics.Bitmap
 import android.os.Build
 import android.provider.MediaStore
+import android.util.Log
 import androidx.lifecycle.AndroidViewModel
 import androidx.lifecycle.viewModelScope
 import com.example.core.astronomy.AstronomicalObject
@@ -39,6 +40,7 @@ import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
+import kotlinx.coroutines.flow.catch
 import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
@@ -116,8 +118,8 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
     init {
         // Initialize scene immediately at Earth
         renderer.updateCatalog(catalogCache)
-        val earth = catalogLookup["sol_earth"]!!
-        val sun = catalogLookup["sol_sun"]!!
+        val earth = catalogLookup["sol_earth"] ?: catalogCache.first()
+        val sun = catalogLookup["sol_sun"] ?: catalogCache.first()
         val j2000 = clock.j2000Days
         val earthCoord = OrbitalMechanics.resolveWorldCoord(earth, catalogLookup, j2000)
         val sunCoord = OrbitalMechanics.resolveWorldCoord(sun, catalogLookup, j2000)
@@ -125,31 +127,41 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
         selectObject(earth, openPanel = false)
 
         viewModelScope.launch {
-            repository.ensureSeeded()
-            val fullCatalog = repository.getAllCatalogSnapshot()
-            catalogCache = fullCatalog
-            catalogLookup = fullCatalog.associateBy { it.id }
-            renderer.updateCatalog(fullCatalog)
-            refreshSearch()
-        }
-
-        viewModelScope.launch {
-            settingsStore.settings.collect { appSettings ->
-                renderer.graphicsSettings = appSettings.graphics
-                renderer.overlaySettings = appSettings.overlays
-                _uiState.update {
-                    it.copy(
-                        settings = appSettings,
-                        hideAllHud = appSettings.overlays.hideAllHud
-                    )
+            runCatching {
+                repository.ensureSeeded()
+                val fullCatalog = repository.getAllCatalogSnapshot()
+                if (fullCatalog.isNotEmpty()) {
+                    catalogCache = fullCatalog
+                    catalogLookup = fullCatalog.associateBy { it.id }
+                    renderer.updateCatalog(fullCatalog)
+                    refreshSearch()
                 }
+            }.onFailure { err ->
+                Log.e("AstralisVM", "Catalog DB seeding/load failed, continuing with in-memory catalog", err)
             }
         }
 
         viewModelScope.launch {
-            repository.bookmarks.collect { bmList ->
-                _uiState.update { it.copy(bookmarks = bmList) }
-            }
+            settingsStore.settings
+                .catch { err -> Log.e("AstralisVM", "Failed reading settings DataStore", err) }
+                .collect { appSettings ->
+                    renderer.graphicsSettings = appSettings.graphics
+                    renderer.overlaySettings = appSettings.overlays
+                    _uiState.update {
+                        it.copy(
+                            settings = appSettings,
+                            hideAllHud = appSettings.overlays.hideAllHud
+                        )
+                    }
+                }
+        }
+
+        viewModelScope.launch {
+            repository.bookmarks
+                .catch { err -> Log.e("AstralisVM", "Failed observing bookmarks", err) }
+                .collect { bmList ->
+                    _uiState.update { it.copy(bookmarks = bmList) }
+                }
         }
     }
 

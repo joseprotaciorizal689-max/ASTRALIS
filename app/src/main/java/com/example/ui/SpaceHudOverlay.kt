@@ -447,48 +447,60 @@ private fun ScreenSpaceMarkersLayer(
 ) {
     Box(modifier = Modifier.fillMaxSize()) {
         // Draw selection reticle bracket on Canvas
-        val selected = markers.firstOrNull { it.isSelected }
+        val selected = markers.firstOrNull {
+            it.isSelected && it.screenXNorm.isFinite() && it.screenYNorm.isFinite()
+        }
         if (selected != null) {
             Canvas(modifier = Modifier.fillMaxSize()) {
                 val cx = selected.screenXNorm * size.width
                 val cy = selected.screenYNorm * size.height
-                val r = 24.dp.toPx()
-                val arm = 8.dp.toPx()
-                val c = CyanTelemetry
-                // 4 corner scientific target brackets
-                drawLine(c, Offset(cx - r, cy - r), Offset(cx - r + arm, cy - r), 2f)
-                drawLine(c, Offset(cx - r, cy - r), Offset(cx - r, cy - r + arm), 2f)
-                drawLine(c, Offset(cx + r, cy - r), Offset(cx + r - arm, cy - r), 2f)
-                drawLine(c, Offset(cx + r, cy - r), Offset(cx + r, cy - r + arm), 2f)
-                drawLine(c, Offset(cx - r, cy + r), Offset(cx - r + arm, cy + r), 2f)
-                drawLine(c, Offset(cx - r, cy + r), Offset(cx - r, cy + r - arm), 2f)
-                drawLine(c, Offset(cx + r, cy + r), Offset(cx + r - arm, cy + r), 2f)
-                drawLine(c, Offset(cx + r, cy + r), Offset(cx + r, cy + r - arm), 2f)
+                if (cx.isFinite() && cy.isFinite()) {
+                    val r = 24.dp.toPx()
+                    val arm = 8.dp.toPx()
+                    val c = CyanTelemetry
+                    // 4 corner scientific target brackets
+                    drawLine(c, Offset(cx - r, cy - r), Offset(cx - r + arm, cy - r), 2f)
+                    drawLine(c, Offset(cx - r, cy - r), Offset(cx - r, cy - r + arm), 2f)
+                    drawLine(c, Offset(cx + r, cy - r), Offset(cx + r - arm, cy - r), 2f)
+                    drawLine(c, Offset(cx + r, cy - r), Offset(cx + r, cy - r + arm), 2f)
+                    drawLine(c, Offset(cx - r, cy + r), Offset(cx - r + arm, cy + r), 2f)
+                    drawLine(c, Offset(cx - r, cy + r), Offset(cx - r, cy + r - arm), 2f)
+                    drawLine(c, Offset(cx + r, cy + r), Offset(cx + r - arm, cy + r), 2f)
+                    drawLine(c, Offset(cx + r, cy + r), Offset(cx + r, cy + r - arm), 2f)
+                }
             }
         }
 
         constellationLabels.forEach { cl ->
+            if (!cl.screenXNorm.isFinite() || !cl.screenYNorm.isFinite()) return@forEach
+            val px = (cl.screenXNorm * viewportW)
+            val py = (cl.screenYNorm * viewportH)
+            if (!px.isFinite() || !py.isFinite()) return@forEach
             Text(
                 text = cl.name.uppercase(),
                 style = MaterialTheme.typography.labelSmall,
                 color = CyanTelemetry.copy(alpha = 0.45f),
                 modifier = Modifier.offset {
                     IntOffset(
-                        (cl.screenXNorm * viewportW).roundToInt() - 30,
-                        (cl.screenYNorm * viewportH).roundToInt() - 10
+                        px.roundToInt() - 30,
+                        py.roundToInt() - 10
                     )
                 }
             )
         }
 
         markers.forEach { m ->
+            if (!m.screenXNorm.isFinite() || !m.screenYNorm.isFinite()) return@forEach
+            val px = (m.screenXNorm * viewportW)
+            val py = (m.screenYNorm * viewportH)
+            if (!px.isFinite() || !py.isFinite()) return@forEach
             val labelColor = if (m.isSelected) CyanTelemetry else if (m.isProcedural) VioletNebula else TextPrimary
             Row(
                 modifier = Modifier
                     .offset {
                         IntOffset(
-                            (m.screenXNorm * viewportW).roundToInt() + 14,
-                            (m.screenYNorm * viewportH).roundToInt() - 14
+                            px.roundToInt() + 14,
+                            py.roundToInt() - 14
                         )
                     }
                     .clickable { onSelectMarker(m.objectId) }

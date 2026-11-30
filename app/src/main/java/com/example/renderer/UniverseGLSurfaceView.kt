@@ -1,7 +1,9 @@
 package com.example.renderer
 
 import android.content.Context
+import android.opengl.EGL14
 import android.opengl.GLSurfaceView
+import android.util.Log
 import android.view.GestureDetector
 import android.view.MotionEvent
 import android.view.ScaleGestureDetector
@@ -15,7 +17,128 @@ import androidx.compose.ui.viewinterop.AndroidView
 import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.LifecycleEventObserver
 import com.example.data.ControlSettings
+import javax.microedition.khronos.egl.EGL10
+import javax.microedition.khronos.egl.EGLConfig
+import javax.microedition.khronos.egl.EGLDisplay
 import kotlin.math.atan2
+
+internal data class EglConfigCandidate(
+    val redSize: Int,
+    val greenSize: Int,
+    val blueSize: Int,
+    val alphaSize: Int,
+    val depthSize: Int,
+    val stencilSize: Int,
+    val renderableType: Int,
+    val surfaceType: Int,
+    val caveats: Int
+)
+
+internal object EglConfigSelector {
+    private const val EGL_OPENGL_ES2_BIT = 0x0004
+    private const val EGL_OPENGL_ES3_BIT_KHR = 0x0040
+
+    fun scoreCandidate(c: EglConfigCandidate): Int {
+        if ((c.surfaceType and EGL10.EGL_WINDOW_BIT) == 0) return -1
+        val supportsEs = (c.renderableType and (EGL_OPENGL_ES2_BIT or EGL_OPENGL_ES3_BIT_KHR)) != 0
+        if (!supportsEs) return -1
+
+        var score = 0
+        // Prefer hardware-accelerated / non-slow configs when available, while still keeping SwiftShader/slow as valid fallback
+        if (c.caveats == EGL10.EGL_NONE) score += 100_000
+        // Prefer ES3 bit if advertised
+        if ((c.renderableType and EGL_OPENGL_ES3_BIT_KHR) != 0) score += 10_000
+        // Depth buffer priority: >= 24 > >= 16 > > 0
+        score += when {
+            c.depthSize >= 24 -> 50_000
+            c.depthSize >= 16 -> 30_000
+            c.depthSize > 0 -> 10_000
+            else -> 0
+        }
+        // Color bit-depth priority: 8888 > 8880 > 5650 > others
+        score += when {
+            c.redSize >= 8 && c.greenSize >= 8 && c.blueSize >= 8 && c.alphaSize >= 8 -> 5_000
+            c.redSize >= 8 && c.greenSize >= 8 && c.blueSize >= 8 -> 3_500
+            c.redSize >= 5 && c.greenSize >= 6 && c.blueSize >= 5 -> 2_000
+            else -> (c.redSize + c.greenSize + c.blueSize + c.alphaSize) * 40
+        }
+        // Prefer minimal wasted stencil overhead
+        score -= c.stencilSize.coerceAtMost(16) * 5
+        return score
+    }
+
+    fun selectBestIndex(candidates: List<EglConfigCandidate>): Int {
+        var bestIdx = -1
+        var bestScore = -1
+        for (i in candidates.indices) {
+            val s = scoreCandidate(candidates[i])
+            if (s > bestScore) {
+                bestScore = s
+                bestIdx = i
+            }
+        }
+        return bestIdx
+    }
+}
+
+private class ResilientEglConfigChooser : GLSurfaceView.EGLConfigChooser {
+    override fun chooseConfig(egl: EGL10, display: EGLDisplay): EGLConfig {
+        val numConfigs = IntArray(1)
+        val filterAttribs = intArrayOf(
+            EGL10.EGL_SURFACE_TYPE, EGL10.EGL_WINDOW_BIT,
+            EGL10.EGL_RENDERABLE_TYPE, EGL14.EGL_OPENGL_ES2_BIT,
+            EGL10.EGL_NONE
+        )
+        if (!egl.eglChooseConfig(display, filterAttribs, null, 0, numConfigs) || numConfigs[0] <= 0) {
+            // Broadest fallback query: enumerate all configs on display
+            if (!egl.eglGetConfigs(display, null, 0, numConfigs) || numConfigs[0] <= 0) {
+                throw IllegalArgumentException("No EGL configs available on display")
+            }
+            val allConfigs = arrayOfNulls<EGLConfig>(numConfigs[0])
+            egl.eglGetConfigs(display, allConfigs, numConfigs[0], numConfigs)
+            return pickBest(egl, display, allConfigs)
+                ?: throw IllegalArgumentException("No usable window EGL config found")
+        }
+
+        val configs = arrayOfNulls<EGLConfig>(numConfigs[0])
+        if (!egl.eglChooseConfig(display, filterAttribs, configs, configs.size, numConfigs) || numConfigs[0] <= 0) {
+            throw IllegalArgumentException("eglChooseConfig failed to retrieve configs")
+        }
+        return pickBest(egl, display, configs.copyOf(numConfigs[0]))
+            ?: throw IllegalArgumentException("No matching OpenGL ES EGL config found")
+    }
+
+    private fun pickBest(egl: EGL10, display: EGLDisplay, configs: Array<EGLConfig?>): EGLConfig? {
+        val validConfigs = configs.filterNotNull()
+        if (validConfigs.isEmpty()) return null
+        val candidates = validConfigs.map { cfg ->
+            EglConfigCandidate(
+                redSize = getAttrib(egl, display, cfg, EGL10.EGL_RED_SIZE),
+                greenSize = getAttrib(egl, display, cfg, EGL10.EGL_GREEN_SIZE),
+                blueSize = getAttrib(egl, display, cfg, EGL10.EGL_BLUE_SIZE),
+                alphaSize = getAttrib(egl, display, cfg, EGL10.EGL_ALPHA_SIZE),
+                depthSize = getAttrib(egl, display, cfg, EGL10.EGL_DEPTH_SIZE),
+                stencilSize = getAttrib(egl, display, cfg, EGL10.EGL_STENCIL_SIZE),
+                renderableType = getAttrib(egl, display, cfg, EGL10.EGL_RENDERABLE_TYPE),
+                surfaceType = getAttrib(egl, display, cfg, EGL10.EGL_SURFACE_TYPE),
+                caveats = getAttrib(egl, display, cfg, EGL10.EGL_CONFIG_CAVEAT)
+            )
+        }
+        val bestIdx = EglConfigSelector.selectBestIndex(candidates)
+        val chosenIdx = if (bestIdx >= 0) bestIdx else 0
+        val chosen = candidates[chosenIdx]
+        Log.i(
+            "AstralisGL",
+            "Chosen EGLConfig R=${chosen.redSize} G=${chosen.greenSize} B=${chosen.blueSize} A=${chosen.alphaSize} D=${chosen.depthSize} S=${chosen.stencilSize}"
+        )
+        return validConfigs[chosenIdx]
+    }
+
+    private fun getAttrib(egl: EGL10, display: EGLDisplay, config: EGLConfig, attrib: Int): Int {
+        val value = IntArray(1)
+        return if (egl.eglGetConfigAttrib(display, config, attrib, value)) value[0] else 0
+    }
+}
 
 /**
  * Interactive touch-enabled OpenGL ES 3.0 GLSurfaceView supporting:
@@ -83,7 +206,7 @@ class UniverseGLSurfaceView(
 
     init {
         setEGLContextClientVersion(3)
-        setEGLConfigChooser(8, 8, 8, 8, 24, 0)
+        setEGLConfigChooser(ResilientEglConfigChooser())
         preserveEGLContextOnPause = true
         setRenderer(renderer)
         renderMode = RENDERMODE_CONTINUOUSLY

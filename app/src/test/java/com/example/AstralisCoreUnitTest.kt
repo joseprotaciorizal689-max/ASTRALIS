@@ -625,4 +625,53 @@ class AstralisCoreUnitTest {
         val streakFrag = com.example.renderer.ShaderSources.STAR_STREAK_FRAG
         assertTrue(streakFrag.contains("edgeFeather"))
     }
+
+    @Test
+    fun eglConfigSelector_fallsBackGracefullyWithout24BitDepthOrAlpha() {
+        val es2Bit = 0x0004
+        val es3Bit = 0x0040
+        val windowBit = 0x0004
+        val eglNone = 0x3038
+        val eglSlow = 0x3050
+
+        // Emulator scenario: no 24-bit depth available, only 16-bit depth RGBA8888 and RGB565
+        val emulatorConfigs = listOf(
+            com.example.renderer.EglConfigCandidate(8, 8, 8, 8, 0, 0, es2Bit, windowBit, eglNone),
+            com.example.renderer.EglConfigCandidate(5, 6, 5, 0, 16, 0, es2Bit, windowBit, eglNone),
+            com.example.renderer.EglConfigCandidate(8, 8, 8, 8, 16, 0, es2Bit or es3Bit, windowBit, eglNone),
+            com.example.renderer.EglConfigCandidate(8, 8, 8, 8, 24, 0, es2Bit, 0x0001 /* pbuffer only */, eglNone)
+        )
+        assertEquals(2, com.example.renderer.EglConfigSelector.selectBestIndex(emulatorConfigs))
+
+        // Minimal SwiftShader scenario: slow config + 565 + D16
+        val minimalConfigs = listOf(
+            com.example.renderer.EglConfigCandidate(5, 6, 5, 0, 16, 0, es2Bit, windowBit, eglSlow)
+        )
+        assertEquals(0, com.example.renderer.EglConfigSelector.selectBestIndex(minimalConfigs))
+    }
+
+    @Test
+    fun catalogAndEntity_roundTripSafelyWithMalformedEnumFallback() {
+        val allBase = DeepSpaceCatalog.allObjects + ProceduralUniverseGenerator.generateDeepCosmicWeb(count = 24)
+        val lookup = allBase.associateBy { it.id }
+        for (obj in allBase) {
+            val entity = com.example.data.AstronomicalEntity.fromDomain(obj)
+            val roundTripped = entity.toDomain()
+            assertEquals(obj.id, roundTripped.id)
+            assertEquals(obj.type, roundTripped.type)
+            val coord = OrbitalMechanics.resolveWorldCoord(roundTripped, lookup, 0.0)
+            assertTrue("Non-finite coordinate for ${obj.id}", coord.sectorPc.x.isFinite() && coord.localKm.x.isFinite())
+        }
+
+        // Legacy/corrupt enum strings must fall back cleanly instead of throwing on startup
+        val corruptEntity = com.example.data.AstronomicalEntity.fromDomain(allBase.first()).copy(
+            type = "UNKNOWN_TYPE",
+            dataQuality = "UNKNOWN_QUALITY",
+            visualStyle = "UNKNOWN_STYLE",
+            visualizationType = "UNKNOWN_VIS"
+        )
+        val safeObj = corruptEntity.toDomain()
+        assertEquals(com.example.core.astronomy.ObjectType.PLANET, safeObj.type)
+        assertEquals(DataQuality.CONFIRMED, safeObj.dataQuality)
+    }
 }

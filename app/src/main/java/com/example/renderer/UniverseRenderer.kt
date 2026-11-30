@@ -195,7 +195,7 @@ class UniverseRenderer(
             val dx = m.screenXNorm - normX
             val dy = m.screenYNorm - normY
             val d = sqrt(dx * dx + dy * dy)
-            if (d < bestDist) {
+            if (d.isFinite() && d < bestDist) {
                 bestDist = d
                 best = m
             }
@@ -389,18 +389,18 @@ class UniverseRenderer(
         var usingBloomFbo = false
         var usingLumFbo = false
         var hasBgSnapshot = false
-        if (wantsOffscreen) {
+        if (wantsOffscreen && bloomCompositeProg.isValid) {
             val sceneW = (viewportW * resScale).toInt().coerceAtLeast(320)
             val sceneH = (viewportH * resScale).toInt().coerceAtLeast(320)
             usingSceneFbo = sceneFbo.ensureSize(sceneW, sceneH, withDepth = true, preferHalfFloat = preferHdrFbo)
-            if (usingSceneFbo && gfx.hdrBloomEnabled) {
+            if (usingSceneFbo && gfx.hdrBloomEnabled && bloomBrightProg.isValid && bloomBlurProg.isValid) {
                 val bloomW = (sceneW / 4).coerceAtLeast(1)
                 val bloomH = (sceneH / 4).coerceAtLeast(1)
                 val useHdrBloom = sceneFbo.isHdrHalfFloat
                 usingBloomFbo = bloomFboA.ensureSize(bloomW, bloomH, withDepth = false, preferHalfFloat = useHdrBloom) &&
                     bloomFboB.ensureSize(bloomW, bloomH, withDepth = false, preferHalfFloat = useHdrBloom)
             }
-            if (usingSceneFbo && gfx.autoExposureEnabled) {
+            if (usingSceneFbo && gfx.autoExposureEnabled && lumLogProg.isValid && lumDownProg.isValid) {
                 usingLumFbo = lumFboA.ensureSize(16, 16, withDepth = false, preferHalfFloat = false) &&
                     lumFboB.ensureSize(4, 4, withDepth = false, preferHalfFloat = false)
             }
@@ -1653,14 +1653,16 @@ class UniverseRenderer(
             inVec[2] = (dir.z * 100.0).toFloat()
             inVec[3] = 1f
             Matrix.multiplyMV(outVec, 0, vpMatrix, 0, inVec, 0)
-            if (outVec[3] <= 0.01f) continue // behind camera
+            if (!outVec[3].isFinite() || outVec[3] <= 0.01f) continue // behind camera or invalid
 
             val ndcX = outVec[0] / outVec[3]
             val ndcY = outVec[1] / outVec[3]
+            if (!ndcX.isFinite() || !ndcY.isFinite()) continue
             if (ndcX < -1.05f || ndcX > 1.05f || ndcY < -1.05f || ndcY > 1.05f) continue
 
             val sx = (ndcX + 1f) * 0.5f
             val sy = (1f - ndcY) * 0.5f
+            if (!sx.isFinite() || !sy.isFinite()) continue
 
             result.add(
                 ScreenMarker(
@@ -1700,11 +1702,16 @@ class UniverseRenderer(
             inVec[2] = (avg.z * 100.0).toFloat()
             inVec[3] = 1f
             Matrix.multiplyMV(outVec, 0, vpMatrix, 0, inVec, 0)
-            if (outVec[3] <= 0.01f) continue
+            if (!outVec[3].isFinite() || outVec[3] <= 0.01f) continue
             val ndcX = outVec[0] / outVec[3]
             val ndcY = outVec[1] / outVec[3]
+            if (!ndcX.isFinite() || !ndcY.isFinite()) continue
             if (abs(ndcX) > 0.95f || abs(ndcY) > 0.95f) continue
-            labels.add(ConstellationLabel(name, (ndcX + 1f) * 0.5f, (1f - ndcY) * 0.5f))
+            val sx = (ndcX + 1f) * 0.5f
+            val sy = (1f - ndcY) * 0.5f
+            if (sx.isFinite() && sy.isFinite()) {
+                labels.add(ConstellationLabel(name, sx, sy))
+            }
         }
         return labels
     }
